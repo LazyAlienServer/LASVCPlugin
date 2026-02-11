@@ -13,7 +13,7 @@ example: https://127.0.0.1:2000/test_user
 
 **PlayerAuthURL**  
 
-request (*the data in parameters*)
+request (*the data in Query Parameters*)
 ```json
 {
   "uuid": "string",
