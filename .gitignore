@@ -111,6 +111,20 @@ gradle-app.setting
 
 **/build/
 
+# Local Python evidence-runner bytecode
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Private local diagnostics and credential custody
+*.jfr
+*.hprof
+*.dpapi
+.env
+.env.*
+!.env.example
+.local/
+
 # Common working directory
 run/
 runs/

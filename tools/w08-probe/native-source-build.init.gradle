@@ -1,0 +1,50 @@
+// W08-G THROWAWAY build instrumentation. No repository/version changes or workstation paths.
+import groovy.json.JsonOutput
+import java.security.MessageDigest
+
+allprojects {
+    dependencyLocking { lockAllConfigurations() }
+    tasks.withType(AbstractArchiveTask).configureEach {
+        preserveFileTimestamps = false
+        reproducibleFileOrder = true
+    }
+    tasks.withType(Jar).configureEach {
+        doFirst {
+            manifest.attributes('Implementation-Title': 'Velocity W08-G THROWAWAY',
+                    'Implementation-Version': 'W08-G-source-snapshot16', 'W08-Prototype-Only': 'true')
+        }
+    }
+    tasks.withType(Test).configureEach {
+        systemProperty 'las.w08.native', 'true'
+        systemProperty 'las.w08.native.lifecycle', 'true'
+    }
+}
+
+gradle.projectsEvaluated {
+    if (rootProject.name == 'velocity') {
+        rootProject.tasks.register('w08ResolvedInputs') {
+            doLast {
+                def inputs = []
+                rootProject.allprojects.each { project ->
+                    ['compileClasspath', 'runtimeClasspath', 'annotationProcessor', 'testRuntimeClasspath'].each { name ->
+                        def configuration = project.configurations.findByName(name)
+                        if (configuration != null && configuration.canBeResolved) {
+                            configuration.resolvedConfiguration.resolvedArtifacts.each { artifact ->
+                                if (!(artifact.id.componentIdentifier instanceof org.gradle.api.artifacts.component.ProjectComponentIdentifier)) {
+                                    inputs << [project: project.path, configuration: name,
+                                        component: artifact.moduleVersion.id.toString(), file: artifact.file.name,
+                                        sha256: MessageDigest.getInstance('SHA-256').digest(artifact.file.bytes).encodeHex().toString()]
+                                }
+                            }
+                        }
+                    }
+                }
+                def destination = rootProject.layout.buildDirectory.file('w08-resolved-inputs.json').get().asFile
+                destination.parentFile.mkdirs()
+                destination.text = JsonOutput.prettyPrint(JsonOutput.toJson(inputs.sort { a, b ->
+                    "${a.project}:${a.configuration}:${a.component}:${a.file}" <=> "${b.project}:${b.configuration}:${b.component}:${b.file}"
+                })) + '\n'
+            }
+        }
+    }
+}

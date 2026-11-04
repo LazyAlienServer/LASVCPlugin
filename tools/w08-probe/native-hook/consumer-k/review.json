@@ -1,0 +1,8 @@
+{
+  "schema": "w08-k-required-local-consumer-review-v2",
+  "status": "experimental-local-receipt-only",
+  "proxySha256": "3a54a8d271d9de2ca9b7b5b32e8970e5908a88cf2fee1aa2cae9d46cf8db132a",
+  "observerSha256": "a718c75b40bcbdd2c9a4b04a83253337c9d779745a952f3aae4e4ff83bd9896b",
+  "deltaSha256": "a6d1e850ba6a00a1e437e4a57e176fc95c6aee4d7ac845a06be0e53d13a2cbf3",
+  "scope": "Shared LoginEvent completion gate plus exact local receipt; not signing, durable/remote/business acceptance or a supported provider"
+}

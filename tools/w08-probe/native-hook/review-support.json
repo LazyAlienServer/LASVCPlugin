@@ -1,0 +1,52 @@
+{
+  "schema": "w08-native-review-v3",
+  "status": "experimental-review-only",
+  "revision": "00759e52790e85e148efc08adb7e7dd29e6c5110",
+  "tree": "9a88b11fe7fbaa9811ce2c49760b50839b6dba9b",
+  "jdkMajor": 25,
+  "testedJavaRuntime": "OpenJDK 25+36-3489, Windows x86_64, Java cipher/compression fallback",
+  "gradleVersion": "9.6.1",
+  "checkoutLineEndings": "core.autocrlf=true (command-local); canonical source hashes also recorded",
+  "expectedProxySha256": "b2aede8bc7655eb8e9f4b9220897df22771ff203d27d0ca2f1b8d5864fa91d6f",
+  "expectedObserverSha256": "19e52d3b1a23239176bf29c3cd1f2308f971d734b36d2f70ed1d21b55bd72801",
+  "expectedResolvedInputsSha256": "3cdc88365eaeab90f65c290df752c513317ace145e7a9d07092bcacc062ea1a5",
+  "expectedBuildInitSha256": "1c6f2e06cd8ebdfc0a9c46aa07c493ea8fa7c34a330034e209a5ab8e03db1727",
+  "runtimeProfile": "G strict response validation + F bounded local completion and final registration guard",
+  "prototypeProperties": ["las.w08.native=true", "las.w08.native.lifecycle=true"],
+  "requiredEntries": [
+    "META-INF/W08-G-THROWAWAY.json",
+    "com/velocitypowered/api/proxy/W08NativeSnapshot.class",
+    "com/velocitypowered/api/event/connection/W08NativeObservationEvent.class",
+    "com/velocitypowered/proxy/connection/W08NativeObservation.class",
+    "com/velocitypowered/proxy/connection/W08NativeDelivery.class"
+  ],
+  "publicSignatures": {
+    "com.velocitypowered.api.proxy.InboundConnection": [
+      "public default com.velocitypowered.api.proxy.W08NativeSnapshot w08NativeSnapshot();"
+    ],
+    "com.velocitypowered.api.proxy.W08NativeSnapshot": [
+      "public java.util.UUID handle();",
+      "public long sequence();",
+      "public java.lang.String outcome();",
+      "public boolean closed();"
+    ],
+    "com.velocitypowered.api.event.connection.W08NativeObservationEvent": [
+      "public java.lang.String kind();",
+      "public com.velocitypowered.api.proxy.W08NativeSnapshot snapshot();",
+      "public java.lang.String closeCause();"
+    ]
+  },
+  "verifiedReferencePlugins": {
+    "limboapi-1.1.27-SNAPSHOT.jar": "1011bd362a6e9c3de5e6a2d7f8e59065f2c6ee7c99d09318f8dd713e89e01a18",
+    "Rememberme-1.1.jar": "4def920b110405a1ae96a8ea6f9fc81da786194967c3a488c4f8484a47787e57"
+  },
+  "unvalidated": [
+    "Official unmodified Velocity, stable22, other commits or builds",
+    "Linux/shared-library rebuild and platform acceptance",
+    "Additional production plugins or changed plugin versions/configuration",
+    "Paper native-hook path and full client/translator/registered-player collision matrix",
+    "Valid Mojang-signed account authentication and exhaustive response validation",
+    "Crash recovery, remote or durable event delivery and business evidence acknowledgement",
+    "Production provider, upstream ABI/release/licensing acceptance and R02/R03 policy"
+  ]
+}

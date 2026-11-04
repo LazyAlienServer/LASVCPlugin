@@ -1,0 +1,59 @@
+// W08-H review bundle: validate contents at the original configuration-resolution boundary.
+// Do not eagerly resolve other configurations: that perturbs Shadow's duplicate-resource precedence.
+import groovy.json.JsonOutput
+import groovy.json.JsonSlurper
+import java.security.MessageDigest
+
+gradle.projectsEvaluated {
+    if (rootProject.name != 'velocity') return
+    def expectedFile = new File(System.getProperty('w08.bundle.inputs', ''))
+    if (!expectedFile.isFile()) throw new GradleException('W08 bundle input inventory is required')
+    def expected = new JsonSlurper().parse(expectedFile)
+    def key = { entry -> "${entry.project}:${entry.configuration}:${entry.component}:${entry.file}:${entry.sha256}" }
+    def checked = [:]
+    def checkLock = new Object()
+    def writeReport = { matched, missing, unexpected ->
+        def report = rootProject.layout.buildDirectory.file('w08-bundle-dependency-check.json').get().asFile
+        report.parentFile.mkdirs()
+        report.text = JsonOutput.prettyPrint(JsonOutput.toJson([matched: matched,
+            expectedEntries: expected.size(), checkedEntries: checked.values().sum { it.size() } ?: 0,
+            checkedConfigurations: checked.keySet().sort(), missing: missing, unexpected: unexpected])) + '\n'
+    }
+    rootProject.allprojects.each { project ->
+        ['compileClasspath', 'runtimeClasspath', 'annotationProcessor', 'testRuntimeClasspath'].each { name ->
+            def configuration = project.configurations.findByName(name)
+            if (configuration != null && configuration.canBeResolved) {
+                configuration.incoming.afterResolve {
+                    def actual = []
+                    configuration.resolvedConfiguration.resolvedArtifacts.each { artifact ->
+                        if (!(artifact.id.componentIdentifier instanceof org.gradle.api.artifacts.component.ProjectComponentIdentifier)) {
+                            actual << [project: project.path, configuration: name,
+                                component: artifact.moduleVersion.id.toString(), file: artifact.file.name,
+                                sha256: MessageDigest.getInstance('SHA-256').digest(artifact.file.bytes).encodeHex().toString()]
+                        }
+                    }
+                    def expectedKeys = expected.findAll { it.project == project.path && it.configuration == name }.collect(key).sort()
+                    def actualKeys = actual.collect(key).sort()
+                    synchronized (checkLock) {
+                        checked["${project.path}:${name}".toString()] = actual
+                        def matched = actualKeys == expectedKeys
+                        writeReport(matched, expectedKeys - actualKeys, actualKeys - expectedKeys)
+                        if (!matched) throw new GradleException('W08 bundle dependency content differs; consumer refused')
+                    }
+                }
+            }
+        }
+    }
+    rootProject.tasks.register('w08VerifyBundleInputs') {
+        dependsOn(':velocity-proxy:shadowJar', 'w08ResolvedInputs')
+        doLast {
+            synchronized (checkLock) {
+                def expectedKeys = expected.collect(key).sort()
+                def actualKeys = checked.values().flatten().collect(key).sort()
+                def matched = actualKeys == expectedKeys
+                writeReport(matched, expectedKeys - actualKeys, actualKeys - expectedKeys)
+                if (!matched) throw new GradleException('W08 bundle final dependency coverage differs')
+            }
+        }
+    }
+}

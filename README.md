@@ -1,19 +1,118 @@
 # LASVCPlugin Document
 
-## Config
+Current cross-repository scope:[implementation status/backlog](../LASLOG/docs/project-status-and-backlog.md) / [中文](../LASLOG/docs/zh-CN/project-status-and-backlog.md),then [parallel AI task book](../LASLOG/docs/session-delivery-plan.md) / [中文](../LASLOG/docs/zh-CN/session-delivery-plan.md). C owns provider/compatibility,P owns a separately gated waiting adapter,R owns coordinated integration evidence;shared native files require exact leases. These are planned workstreams,not additional supported providers or started sessions.
 
-> All configs are in ENV
+## Persistent manual management environment
 
-PlayerAuthURL
+Windows operator deployment commands are in [`tools/local-management/README.md`](tools/local-management/README.md). The environment lives in ignored `runs/management-test/`,keeps worlds/journal between runs,and uses real LASLOG/SSO rather than synthetic native-test identity. Two loopback Paper targets are prepared;the proxy starts after installing a real operator-issued gateway credential through hidden local input. Website/manual acceptance and remaining feature gaps:[English](../LASLOG/docs/local-vc-management-test.md)/[中文](../LASLOG/docs/zh-CN/local-vc-management-test.md).
 
-description: A URL to verify whether the player is on the server's whitelist  
-example: https://127.0.0.1:2000/test_user
+## Endpoint discovery — 2026-11-03
 
-## USE API
+Normal startup now discovers `ProxyServer.allServers` and reconciles `(gateway,server name,address,port)` with LASLOG. Register an empty gateway in the LASLOG gateway page,provide its first-only credential through the environment,start the proxy,then bind the discovered endpoint to an existing business server in LASLOG. Remove every old `target.*=<UUID>` line (now rejected) and explicitly add `endpoint-interval` using the updated template. Keep `initial-target` as an actual Velocity key. There is no plugin-side business UUID mapping or separate manual scope list in normal operation. Unbound/absent endpoints refuse admission;changed bindings/addresses invalidate permits and use the existing durable execution flow. Exact P/Limbo/protocol758/provider/journal limits remain. [Contract](../LASLOG/docs/gateway-endpoints-contract.md)/[中文](../LASLOG/docs/zh-CN/gateway-endpoints-contract.md),ADR0038,V45. Historical W09-J configuration below is superseded for target mapping.
 
-**PlayerAuthURL**  
+## Current configured entry — W09-J,2026-10-30
 
-request (*the data in Query Parameters*)
+The normal `lasvcplugin` entry now loads `plugins/lasvcplugin/gateway.properties` and wires real LASLOG HTTP login/confirmation/admission,execution polling and mandatory local close journal. It no longer registers the legacy boolean listener or reads `PlayerAuthURL`. Existing legacy source/tests are retained as `gateway/LegacyTransferListener.kt`.
+
+For the tested exact experimental P proxy/original Limbo combination,build **`nativeProviderPJar`** and install only `build/libs/LASVCPlugin-1.0-SNAPSHOT-native-p-all.jar`. The ordinary `-all.jar` has the runtime but no native provider and refuses new work. Provider-specific classes never enter ordinary artifacts;proxy/Limbo binaries and fixture bootstrap are never bundled. P and Limbo loaded SHA256 are checked. Current verified path is **1.18.2/protocol758＋Limbo**;modern UUID provenance/other versions/stock supported provider remain pending.
+
+```powershell
+.\gradlew.bat build nativeProviderPJar --offline --no-daemon --console=plain -PlasNativeProxyJar=<reviewed-P-proxy.jar>
+```
+
+Copy and explicitly complete [`config/gateway.properties.example`](config/gateway.properties.example). Supply the LASLOG-issued Bearer only through the configured environment variable;pre-provision the protected local journal directory. Use actual Velocity keys,explicit `endpoint-interval` and `auto-enter`;LASLOG discovers and explicitly binds business targets as described above,with no `target.*` UUID mapping. Missing/invalid config/provider/storage refuses new entry/transfers,no legacy fallback. The fixed P build also requires `-Dlas.w08.native=true -Dlas.w08.native.lifecycle=true -Dlas.w08.consumer.owner=lasvcplugin` and its reviewed native delivery configuration;W09 fixture flags are not used. No hot reload.
+
+Player commands:`/laslog enter <target>`,`/laslog link retry`,`/laslog link replace`. Automatic entry after confirmation still performs current target admission. LASLOG outages preserve established gameplay per ADR0037. See the [English setup/verification contract](../LASLOG/docs/w09-configured-plugin-entry-contract.md)/[中文](../LASLOG/docs/zh-CN/w09-configured-plugin-entry-contract.md) for all bounds,hashes and remaining acceptance boundaries.
+
+Fresh plugin105 tests and configured5/64,expiry6/89,transfer18/184,recovery4/38 pass zero failures/errors/skips. Source/artifact/XML capture `LASLOG/back-end/laslog-server/build/gateway-evidence/w09-j-configured-entry-1793372172642716000/evidence.json`. This is normal-entry local delivery on the fixed experimental provider,not production deployment or full supported compatibility. Historical paragraphs below describe their dated scope.
+
+Current W09-H2026-10-29:[observed physical-close recovery](../LASLOG/docs/w09-native-closure-recovery-contract.md)/[中文](../LASLOG/docs/zh-CN/w09-native-closure-recovery-contract.md). Main owner-bound forced minimal snapshot journal plus bounded disk/network recovery and exact backend closure lookup;local faults refuse new work,history never restores old login/permit. Full100tests/packagingpass;actual4/38 recovery-outage modes with3forcedproxykills andcurrent18/184transfer+6/68confirmation+B10/105 pass. Plain38f94ce0.../allb53ea352... ordinary artifacts exclude experimentaladapter/Limbo. ADR0037 user chose keep established gameplay during LASLOG outage/refuse new entry-transfers;pending remains unconfirmed. Isolated opt-in only,no ordinary activation/provider/backup-latestness guarantee.
+
+W09-G2026-10-29:[source-wide status/native matrix](../LASLOG/docs/w09-game-reduction-reporting-contract.md)/[中文](../LASLOG/docs/zh-CN/w09-game-reduction-reporting-contract.md). Isolated transfer runner now verifies18modes/184checks incl eight additional active reductions:ban/archive/demotion/suspension/scope/link/visitor/SSO. Current confirmation6/68 and native login10/105 regressions pass;exactP/Limbo/maincore artifacts unchanged fromF. LASLOGV42/675ordinary/104selectedBFF/frontend163unit40affectedbrowser pass. F91pluginJVM is prior evidence,no new G main implementation or production entry activation;durable proxy crash/latestness/activefreshness/provider gates remain.
+
+Current W09-F2026-10-29:[durable execution](../LASLOG/docs/w09-gateway-execution-command-contract.md)/[中文](../LASLOG/docs/zh-CN/w09-gateway-execution-command-contract.md). Main strict execution HTTP/poller/owner floors and physical-close future receipts are compiled/tested;isolated native bootstrap activates them explicitly. Full91 tests zero failures/errors/skips;real native/Limbo/Paper transfer10/96 blocks held old ALLOW,closes affected active and replays lost ACK. Confirmation6/68 and login10/105 regressions pass. Normal artifacts exclude experimental adapter/Limbo/fixtures;ordinary entry remains inactive. Pending delivery/crash/latestness/active freshness/provider gates remain explicit.
+
+## Build baseline
+
+The build now targets Velocity **4.1.0** and **JDK 25**, using Gradle Wrapper **9.6.1**. The API, annotation processor, and local proxy runner share `velocityVersion` in `gradle.properties`. Java and Kotlin compilation and the local runner use the Java 25 toolchain.
+
+Pinned build plugins: Kotlin/JVM and kapt 2.4.20, Shadow 9.4.3, idea-ext 1.4.1, run-velocity 3.0.2. run-velocity 3.1.0 was not used because its published runtime variant requires Gradle 9.7.0.
+
+From this project directory, with JDK 25 installed and `JAVA_HOME` pointing to it:
+
+```powershell
+.\gradlew.bat build --no-daemon --console=plain
+```
+
+On Unix-like systems use `sh ./gradlew build`. The generated Wrapper scripts and `gradle/wrapper/gradle-wrapper.jar` are included; no globally installed Gradle is required. The first Wrapper run downloads its declared distribution.
+
+Expected outputs:
+
+- `build/libs/LASVCPlugin-1.0-SNAPSHOT.jar`
+- `build/libs/LASVCPlugin-1.0-SNAPSHOT-all.jar` (bundled runtime dependencies)
+
+### Verification — 2026-09-29
+
+`build` completed successfully with local OpenJDK 25 and Gradle 9.6.1. Kotlin/Java compilation, Velocity metadata annotation processing, and Shadow packaging ran. `test` was `NO-SOURCE`: this is compile/package verification, not automated behavior tests, server startup, or authentication/transfer validation. kapt emitted a non-fatal originating-source warning for `velocity-plugin.json`.
+
+The first build upgrade alone retained the legacy implementation. The subsequent 2026-10-01 changes below add asynchronous transfer enforcement and a standalone JSON client. UUID-first routing, Paper/Limbo waiting and web binding are still not implemented; the JSON client is not enabled by the live listener until real LAS LOG connection registration and service authentication exist.
+
+Local troubleshooting: an obsolete `GRADLE_USER_HOME` prevented native-library initialization on the verification machine; a fresh, existing-parent writable Gradle home resolved it. Artifact download used session-local JVM `http[s].proxyHost`/`proxyPort` settings matching that machine's proxy. These machine-specific paths and proxy settings are not hardcoded into the project.
+
+## Gateway design
+
+W09-E native execution —2026-10-28:[real ALLOW→Limbo public exit→Paper/client arrival](../LASLOG/docs/w09-positive-paper-transfer-contract.md) now passes8 modes/73 checks plus browser/PG/client assertions. Main explicit native-transfer deadline/local uncertainty fences have3 new regressions,plugin83 passes;ordinary artifacts exclude the experimental native/Limbo/bootstrap. **R11 remains open and reproduced:**after backend source reduction/exact replay409,the original still-timely ALLOW can arrive at Paper unless a remote execution fence is installed. One passing matrix case asserts that gap,not successful revocation. No production entry/provider release follows;next persistent revision-floor/barrier/physical ACK.
+
+W09-D direct admission — 2026-10-28: [ADR-0035/W09-D](../LASLOG/docs/w09-direct-minecraft-admission-contract.md) removes JoinPass/preparation types,`LoginBackend.prepareAdmission` and initial-pass ambiguity state. The coordinator calls current-target admission directly from its registered confirmed connection;main `HttpLoginBackend` implements the actual strict endpoint,with only transferId/sequence/target in JSON. Full80 plugin tests/current normal+bundled packaging pass. Real native/browser/BFF/PG6 scenarios/68 checks now include actual target DENY after confirmation,TCP0;the old B10/105 regression reran. Ordinary entry remains inactive and positive physical arrival/commit-revocation/provider acceptance is next. C and older paragraphs retain dated scope.
+
+W09-C confirmation integration — 2026-10-28: main challenge HTTP mapping and bounded `ConfirmationPoller` now run through the isolated actual native/Limbo → clickable link → generated browser → real LASLOG BFF/PostgreSQL → current confirmation read. [Six scenarios/64 named runtime checks](../LASLOG/docs/w09-minecraft-browser-confirmation-contract.md#4-real-native--browser--confirmed-state-loop--2026-10-28) pass with gameplay TCP0;current plugin78 tests and packaging checks pass. The ordinary JAR contains the reusable core/poller but excludes native/bootstrap/Limbo fixtures. Explicit link retry/replacement hooks belong to that isolated bootstrap. Offline session/pass,real target admission/positive transfer,production entry and provider/live-account acceptance remain next. B/O/P below retain dated scope.
+
+Real backend wiring — W09-B (2026-10-27): main `HttpLoginBackend` now maps actual authenticated attempt/outcome/pending-connection/read/end HTTP APIs,with bounded strict response/reference checks. Native physical close independently ends by handle even if a committed registration's reply is lost. [Real integration](tools/w09-login/README.md) runs actual main LASLOG HTTP/PostgreSQL through the exact experimental P proxy/original Limbo:10 modes/105 runtime assertions and DB checks pass,TCP0. Full plugin74 tests pass (7 new HTTP adapter cases);ordinary JARs contain the main client but no experimental native bootstrap. [Bilingual contract](../LASLOG/docs/w09-login-attempt-connection-contract.md) owns V38/883 backend+native acceptance and limits. Browser identity binding/challenge/pass/admission and ordinary entry activation remain next;no fake browser link or gameplay ALLOW is returned.
+
+New flow wiring — W08-P (2026-10-26): the isolated [native adapter](tools/w08-probe/native-hook/login-p/README.md) now runs the unchanged main coordinator on real PreLogin/RESULT/Login/physical-close events and original Limbo presentation **after native registration**.15 real-proxy modes/210 assertions pass,including same-name reconnect isolation,late registration cleanup and confirmed-but-denied target retention with gameplay TCP0. A minimal full-source K derivative exposes the exact early physical connection;no reflection is used. Backend ports are explicit in-process fixtures,not real LASLOG/SSO endpoints. Ordinary JARs remain adapter-free;real backend/browser/Paper and positive native transfer contracts remain next work. [W08 §21](../LASLOG/docs/w08-gateway-evidence.md#21-w08-p--real-native-event-and-limbo-wiring-of-the-new-coordinator) owns exact evidence.
+
+New flow implementation — W08-O (2026-10-26): the [login coordination core](../LASLOG/docs/minecraft-login-coordinator-contract.md) now lives in main sources under `gateway/login`,with UUID-first/name-fallback selection,asynchronous outcome/connection registration,post-native-registration waiting/challenge handling,server-confirmation reads and per-target guarded transfers. Existing JSON admission transport implements its admission port.41 new core/routing tests and the full67-test build pass;[verification](tools/login-core/README.md) captures actual red/green source/XML and normal/bundled JAR equivalence,including service invocation isolation. This delivers reusable flow logic in the JAR,not a new activated entry or real backend/native/Paper-Limbo adapters. User-directed work now follows the new requirement flow;the older path below is historical context,not the implementation target.
+
+Latest isolated evidence — W08-N (2026-10-25): [recent-observation/generation fixture](tools/w08-probe/native-hook/liveness-n/README.md) adds10 modes/63 assertions on unchanged K. History/receipt replay does not renew recent evidence;expired,closed,retired or collector-restarted observations cannot reopen. Exact native channels are sampled on owner loops;an evidence-expired connection can still be physically active. Producer CAS and delayed old-request fencing are tested,not accepted production takeover/kick policy. Main plugin remains legacy boolean transfers;[W08 §19](../LASLOG/docs/w08-gateway-evidence.md#19-w08-n--recent-observation-leases-and-producer-generation-fencing) owns limits.
+
+Latest isolated evidence — W08-M (2026-10-25): [client journal/recovery fixture](tools/w08-probe/native-hook/journal-m/README.md) records exact operation keys/bytes before I/O on unchanged K.11 modes/103 assertions include five forced proxy kills,read-only recovery,explicit historical same-operation submission,observed-close recovery,writer locks and corruption/retarget refusal. Recovery never restores native authority or fabricates missing close. This is scratch process-crash evidence,not production durable-outbox/power-loss or real LASLOG connection/service integration. Main plugin remains legacy boolean checks;[W08 §18](../LASLOG/docs/w08-gateway-evidence.md#18-w08-m--client-journal-forced-proxy-crash-and-historical-recovery) owns current scope.
+
+Latest isolated evidence — W08-L (2026-10-25): [fact delivery fixture](tools/w08-probe/native-hook/fact-bridge-l/README.md) connects unchanged K's required consumer to a loopback collector.10 modes/96 assertions verify exact receipts,commit-with-lost-response and collector restart,authorization-before-replay,ordering and diagnostic-only reconciliation. A collector stream is not a real LASLOG connection,and missing CLOSED is not liveness. Durable client submission/service provisioning/business endpoints remain pending;main plugin behavior below remains legacy boolean transfer checks. [Evidence §17](../LASLOG/docs/w08-gateway-evidence.md#17-w08-l--http-fact-bridge-commit-ambiguity-and-read-only-reconciliation) / [adapter proposal](../LASLOG/docs/minecraft-native-fact-delivery-proposal.md).
+
+Latest isolated evidence — W08-K (2026-10-25): the [required-local-consumer experiment](tools/w08-probe/native-hook/consumer-k/README.md) now validates exact per-event receipts and asynchronously gates native registration across both ordinary and original Limbo login paths.18 failure/receipt modes plus queue overflow,39 bare groups and both14-client/30-check original Limbo orderings pass; upstream Java225 pass/four Linux-only skips. The initial Auth-only gate's actual Limbo regression is retained. These mechanisms live in separate experimental Velocity builds/tools, **not the main plugin JAR**. The main listener below still uses the old boolean whitelist API; real LASLOG connection/service/browser-binding/admission integration and R02/R03/provider gates remain pending. Bilingual [W08 §16](../LASLOG/docs/w08-gateway-evidence.md#16-w08-k--required-local-consumer-receipts-and-shared-login-barrier) owns exact scope.
+
+W08-B2 update: actual supplied DeluxeHub3.8.2 and ViaVersion/ViaBackwards5.11.1-SNAPSHOT JARs are hash-pinned and now run on isolated official Paper26.2-92. Three direct clients pass real JoinGame/position/explicit optional-UUID cases (11 checks). Three sequential1.18.2 clients also pass Velocity snapshot16→modern-forwarded Paper→original DeluxeHub PROXY request→target refused→waiting retained, with zero forbidden-target TCP attempts (11 checks). Full offline build/27 JVM cases remain green and all probes stay outside normal artifacts. One earlier cold-start keepalive mismatch remains unexplained; later green runs are not a fix claim. [Commands/limits](tools/w08-probe/README.md) and bilingual [W08 §7](../LASLOG/docs/w08-gateway-evidence.md) / [中文](../LASLOG/docs/zh-CN/w08-gateway-evidence.md) distinguish these fixtures from production admission; full W08/W09 gates remain.
+
+W08-B1 update (2026-10-22): supplied `ref/` JARs identify **LimboAPI1.1.27-SNAPSHOT (git-013034d)** and **Rememberme1.1** by descriptor/SHA-256. Rememberme is last-server persistence/initial-target selection; six tests of its original binary pass. The user's proxy filename is **4.1.0-SNAPSHOT build16**, Paper output **26.2-92-main@0a99345**. The official hash-pinned proxy matching that filename passes the same17 bare-proxy scenarios as stable22. A separate public-API Limbo probe loads the actual two supplied JARs: three synthetic1.18.2 clients/ten assertions pass, including virtual-world entry, message, explicit release and denied Login/no backend attempt. Full waiting/provider acceptance remains open. Commands and exact evidence boundaries: [probe README](tools/w08-probe/README.md), [English report §5](../LASLOG/docs/w08-gateway-evidence.md) / [中文](../LASLOG/docs/zh-CN/w08-gateway-evidence.md). Ordinary21 tests remain green; reference/probe code stays outside both normal JARs.
+
+W08-A update (2026-10-21): the separate [throwaway observation harness](tools/w08-probe/README.md) now builds and runs a hash-pinned Velocity 4.1.0 build 22 on loopback. **21 JUnit tests, zero failures/errors/skips, and 17 synthetic runtime scenarios pass.** UUID optional/required fields, early-close ambiguity, profile rewriting, delayed completion and the inbound-to-Player identity gap are recorded in the [English evidence report](../LASLOG/docs/w08-gateway-evidence.md) / [中文](../LASLOG/docs/zh-CN/w08-gateway-evidence.md). The `-w08-probe.jar` is excluded from both normal artifacts and refuses every Player before backend entry. HTTP outcomes use a fixture, not official accounts; exact deployed plugins, Paper/Limbo, collision/final-target and product decisions remain W08 gates. Later provider integration still requires W09's real registration and service contract.
+
+Session ownership (2026-10-02): this session edits LASVCPlugin/LASLOG only. SSO and its starter are handled by another session through the user-reviewed [SSO integration handoff](../LASLOG/docs/sso-integration-handoff.md) ([Chinese](../LASLOG/docs/zh-CN/sso-integration-handoff.md)). LASLOG's next slice is D1 service-access observations; live JSON plugin integration still waits for D2/D3 server authorization, registered connections and service authentication. Source-pinned isolated protocol observations may proceed without claiming production takeover.
+
+Field-level API draft: `../LASLOG/docs/minecraft-gateway-api.md` and `../LASLOG/docs/zh-CN/minecraft-gateway-api.md`. The coordinated gateway contract and authentication takeover plan in the same directories distinguish approved product rules from proposed implementation choices. No server API is supplied by this plugin build change.
+
+## Transfer implementation — 2026-10-01
+
+The running listener still uses `PlayerAuthURL` and its boolean response, but now calls it asynchronously through JDK HttpClient and a Velocity EventTask. Every selected backend is checked without an allow cache. It uses the event's selected server rather than the original request before redirection, honors earlier denials, and rejects late responses for a superseded transfer or ended connection. A reconnect gets distinct local tracking even if the player UUID is the same.
+
+If a player already on A is denied B, the plugin cancels B and displays the existing clickable website guidance without disconnecting A. An initial denial ends the connection with that guidance. Unavailable/invalid configuration, HTTP errors, malformed boolean responses, oversized responses and timeout refuse the new transfer. This transitional listener does not yet exempt a Paper waiting server or support a virtual waiting adapter.
+
+`PlayerAuthTimeoutMs` is optional (default 3000; permitted range 100–30000). It bounds both the connection and the response body. `PlayerAuthURL` must be absolute HTTP(S), with no embedded user information, query or fragment. Plain HTTP support preserves the legacy contract; it does not settle transport for future service credentials. Responses are limited to 64 KiB and redirects are not followed.
+
+`gateway/LasLogAdmissionClient.kt` implements the draft JSON admission request independently: server-issued connection ID, per-transfer ID/sequence, target ID, optional join pass, service headers and Idempotency-Key. It validates response references and ALLOW timestamps/revision, denies malformed/unknown responses, requires HTTPS except for loopback development, redacts pass values, and never follows redirects carrying credentials. Service headers are injected by the caller; no unapproved credential issuance scheme was added.
+
+This JSON client is deliberately not connected to `ServerPreConnectEvent`: no LAS LOG registration/outcome/confirmation API implementation exists yet. A locally generated tracking UUID must not masquerade as a registered LAS LOG connection. All future binding and server-side eligibility work remains authoritative in LAS LOG. LAST listener ordering improves coordination but does not guarantee protection against unintegrated plugins that change the target afterward; the supported plugin combination still needs live validation.
+
+Verification: `build --offline --no-daemon --console=plain` passed on JDK 25 / Gradle 9.6.1, including 17 JUnit tests (0 failures, 0 skipped). Tests use a real loopback HTTP server and Velocity event objects with Player/RegisteredServer test doubles. They cover service errors, redirects, response bounds, slow-body timeout, wrong/expired JSON decisions, selected-target checking, existing-denial preservation, concurrent/stale responses, disconnect and reconnect identity. This is not a running proxy or LAS LOG integration test.
+
+Fuel and unused coroutines dependencies were removed; Gson is packaged and relocated in Shadow to avoid a proxy-library collision. Use the `-all.jar` artifact when eventually testing on an isolated proxy. No production plugin/configuration or LAS LOG database was changed.
+
+## Legacy runtime configuration and API
+
+The current implementation reads `PlayerAuthURL` from the environment. It is the URL used to check the player's whitelist, for example `https://127.0.0.1:2000/test_user`.
+
+The GET request sends these query parameters:
+
 ```json
 {
   "uuid": "string",
@@ -21,7 +120,4 @@ request (*the data in Query Parameters*)
 }
 ```
 
-response
-```text
-boolean
-```
+The response is plain-text `true` or `false`. This legacy exchange is separate from the proposed JSON gateway API.

@@ -1,0 +1,8 @@
+{
+  "schema": "w08-j-native-admission-review-v1",
+  "status": "experimental-early-admission-only",
+  "proxySha256": "042eb0f9de886d874fc5452dd3a8dd433b89c667249adaa892c3e957839898ae",
+  "deltaSha256": "2762db82a4115fa0cdf2d9abfd2095cfe94fa18b0523299b50f4ea7d99652ce7",
+  "scope": "H review-v3 plus two native Java edits and explicit J marker; exact digest is a local review anchor, not signing or supported provider acceptance",
+  "requiredConsumerAcknowledgement": false
+}

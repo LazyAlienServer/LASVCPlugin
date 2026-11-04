@@ -1,0 +1,9 @@
+{
+  "id": "las-w08-limbo-probe",
+  "name": "LAS W08 THROWAWAY Limbo Probe",
+  "version": "w08-b1",
+  "description": "Synthetic Limbo enter/release only; Login remains denied by the base probe",
+  "authors": ["LAS_TEAM"],
+  "dependencies": [{"id": "limboapi", "optional": false}, {"id": "las-w08-probe", "optional": false}],
+  "main": "com.LZAlien.lASVCPlugin.w08limbo.W08LimboProbePlugin"
+}

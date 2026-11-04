@@ -1,0 +1,33 @@
+# Install as plugins/lasvcplugin/gateway.properties after replacing every placeholder.
+# This selects the exact P/Limbo distribution,not stock Velocity compatibility.
+# Provision journal-directory with protected local ownership/permissions first.
+# The Bearer value belongs only in the named environment variable,never in this file.
+format=1
+provider=velocity-p-snapshot16
+backend-uri=https://<laslog-host>/api/v1/gateway/
+confirmation-origin=https://<laslog-browser-host>
+allow-loopback-http=false
+credential-environment=LASLOG_GATEWAY_CREDENTIAL
+# Targets are discovered from Velocity and bound to business servers in LASLOG.
+initial-target=<velocity-server-key>
+auto-enter=<true-or-false>
+http-timeout=<ISO-8601-duration>
+service-timeout=<ISO-8601-duration-at-least-http-timeout>
+transfer-timeout=<ISO-8601-duration>
+maximum-waiting=<ISO-8601-duration>
+maximum-connections=<1-through-128-for-p-provider>
+service-threads=<positive-bound>
+service-queue=<positive-bound>
+confirmation-interval=<ISO-8601-duration>
+endpoint-interval=<ISO-8601-duration-between-PT0.1S-and-PT5M>
+execution-wait=<ISO-8601-duration>
+execution-interval=<ISO-8601-duration>
+execution-timeout=<ISO-8601-duration-greater-than-execution-wait>
+execution-batch=<1-through-100>
+journal-directory=<provisioned-local-directory>
+journal-maximum-records=<at-least-maximum-connections>
+journal-maximum-bytes=<1024-through-16777216>
+journal-retention=<ISO-8601-duration-at-most-90-days>
+journal-interval=<ISO-8601-duration>
+journal-request-timeout=<ISO-8601-duration>
+journal-batch=<positive-bound-at-most-journal-maximum-records>

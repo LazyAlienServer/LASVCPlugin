@@ -1,0 +1,8 @@
+{
+  "id": "las-w08-probe",
+  "name": "LAS W08 THROWAWAY Probe",
+  "version": "w08-a1",
+  "description": "Synthetic isolated evidence only; no gameplay or LASLOG authority",
+  "authors": ["LAS_TEAM"],
+  "main": "com.LZAlien.lASVCPlugin.w08.W08ProbePlugin"
+}

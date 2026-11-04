@@ -1,0 +1,8 @@
+{
+  "schema": "w08-native-review-anchor-v1",
+  "reviewVersion": "w08-native-review-v3",
+  "status": "experimental-review-only",
+  "manifestSha256": "301849342d591638ad6665165540fc9fff5ddf94545b0718748e502bec6ecfcb",
+  "archiveSha256": "7209aa6acb9dbf4d79dfefca688205f98081b3f0e96221d78174671ebc901180",
+  "trust": "Separately reviewed local digest anchor; not signing, upstream provenance, or production acceptance"
+}
