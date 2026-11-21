@@ -201,17 +201,48 @@ class HttpLoginBackend(
         response(transport.postJson(base.resolve("scoped-end-commands/${command.operationId}/receipt"),gson.toJson(receipt),headers),200){data->
             if(uuid(data,"operationRef")!=command.operationId || text(data,"state") !in setOf("NO_ACTION","EXECUTED","UNCERTAIN"))invalid();Unit
         }
-    override fun readScoped(command:ScopedEndCommand):CompletionStage<ScopedEndStatus> =
-        response(transport.get(base.resolve("scoped-end-commands/${command.operationId}"),headers),200){data->
-            if(uuid(data,"operationRef")!=command.operationId)invalid();val state=text(data,"state")
-            if(state !in setOf("PENDING","CLAIMED","NO_ACTION","EXECUTED","UNCERTAIN"))invalid();ScopedEndStatus(command.operationId,state)
+    override fun readScoped(command:ScopedEndCommand):CompletionStage<ScopedEndRead> =
+        transport.get(base.resolve("scoped-end-commands/${command.operationId}"),headers).handle { response, failure ->
+            if (failure != null) throw LoginFailure("GATEWAY_BACKEND_UNAVAILABLE")
+            if (response.statusCode() == 404) readScopedAbsence(response)
+            else decodeResponse(response, 200) { data ->
+                if(uuid(data,"operationRef")!=command.operationId)invalid();val state=text(data,"state")
+                if(state !in setOf("PENDING","CLAIMED","NO_ACTION","EXECUTED","UNCERTAIN"))invalid();ScopedEndStatus(command.operationId,state)
+            }
         }
+
+    private fun readScopedAbsence(response: HttpResponse<String>): ScopedEndRead.Absent {
+        try {
+            val mediaType = response.headers().allValues("Content-Type").singleOrNull()?.substringBefore(';')?.trim()
+            if (!mediaType.equals("application/json", ignoreCase = true)) invalid()
+            val envelope = strictJson(response.body())
+            val error = envelope.getAsJsonObject("error") ?: invalid()
+            if (text(error, "code") != "RESOURCE_NOT_FOUND") invalid()
+            if (envelope.size() != 2 || text(envelope, "requestId").isBlank() || text(error, "message").isBlank()) invalid()
+            val fields = error.get("fields")
+            if (error.size() != (if (fields == null) 2 else 3)) invalid()
+            if (fields != null) {
+                if (!fields.isJsonArray) invalid()
+                for (element in fields.asJsonArray) {
+                    if (!element.isJsonObject) invalid()
+                    val field = element.asJsonObject
+                    if (field.size() != 3 || text(field, "field").isBlank() || text(field, "code").isBlank() || text(field, "message").isBlank()) invalid()
+                }
+            }
+            return ScopedEndRead.Absent
+        } catch (known: LoginFailure) { throw known }
+        catch (invalid: Exception) { throw LoginFailure("INVALID_BACKEND_RESPONSE") }
+    }
 
     private fun <T> post(path: String, operation: UUID, body: JsonObject, status: Int, decode: (JsonObject) -> T): CompletionStage<T> =
         response(transport.postJson(base.resolve(path), gson.toJson(body), headers + ("Idempotency-Key" to operation.toString())), status, decode)
 
     private fun <T> response(source: CompletableFuture<HttpResponse<String>>, status: Int, decode: (JsonObject) -> T): CompletionStage<T> = source.handle { response, failure ->
         if (failure != null) throw LoginFailure("GATEWAY_BACKEND_UNAVAILABLE")
+        decodeResponse(response, status, decode)
+    }
+
+    private fun <T> decodeResponse(response: HttpResponse<String>, status: Int, decode: (JsonObject) -> T): T {
         try {
             if (!response.headers().firstValue("Content-Type").orElse("").lowercase().startsWith("application/json")) invalid()
             val envelope = strictJson(response.body())
@@ -221,7 +252,7 @@ class HttpLoginBackend(
                 throw LoginFailure(if (code in ERROR_CODES) code else "GATEWAY_BACKEND_UNAVAILABLE")
             }
             text(envelope, "requestId")
-            decode(envelope.getAsJsonObject("data") ?: invalid())
+            return decode(envelope.getAsJsonObject("data") ?: invalid())
         } catch (known: LoginFailure) { throw known }
         catch (invalid: Exception) { throw LoginFailure("INVALID_BACKEND_RESPONSE") }
     }

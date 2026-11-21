@@ -24,6 +24,7 @@ import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -797,6 +798,99 @@ class LoginCoordinatorTest {
         }
         GatewayExecutionPoller(backend, core, Duration.ZERO, Duration.ofMillis(10), Duration.ofSeconds(1), 2).use {
             waitUntil { acks.size >= 2 }; assertEquals(acks[0], acks[1]); assertEquals("FENCED", acks[0].outcome); assertTrue(channel.active)
+        }
+    }
+
+    @Test fun scopedEndCanonicalAbsenceReleasesOnlyItsPendingSlot() {
+        val serverId = UUID.randomUUID().toString()
+        backend.registerAction = { ready(backend.registration(it).copy(connectionId = UUID.randomUUID().toString())) }
+        admissionAction = { ready(AdmissionResult.Allowed("scoped-test", clock.now.plusSeconds(10), 0, serverId)) }
+        val core = core()
+        fun arrivedCommand(): Pair<Channel, String> {
+            val owner = channel()
+            establish(core, owner)
+            assertEquals("CONNECTED", core.requestTarget(owner, "game-a").await().disposition)
+            val admission = admissionRequests.last()
+            return owner to """{"operationId":"${UUID.randomUUID()}","connectionId":"${admission.connectionId}","nativeHandle":"${owner.nativeHandle}","serverId":"$serverId","transferId":"${admission.transferId}","transferSequence":"${admission.transferSequence}","executionVersion":"0","authorizeUntil":"${clock.now.plusSeconds(10)}"}"""
+        }
+        val (oldOwner, oldCommand) = arrivedCommand()
+        val (freshOwner, freshCommand) = arrivedCommand()
+        val old = JsonParser.parseString(oldCommand).asJsonObject["operationId"].asString
+        val fresh = JsonParser.parseString(freshCommand).asJsonObject["operationId"].asString
+        val path = "/api/v1/gateway/scoped-end-commands"
+        val token = "${UUID.randomUUID()}.${"q".repeat(43)}"
+        fun data(value: String) = """{"requestId":"fixture","data":$value}"""
+        fun commands(row: String) = data("""{"commands":[$row]}""")
+        fun error(code: String = "RESOURCE_NOT_FOUND", requestId: String = "fixture", message: String = "The resource is unavailable.") =
+            """{"requestId":"$requestId","error":{"code":"$code","message":"$message"}}"""
+        data class Reply(val status: Int, val body: String, val mediaType: String = "application/json")
+        data class Request(val method: String, val uri: URI, val auth: String?, val reply: CompletableFuture<Reply>)
+        val requests = LinkedBlockingQueue<Request>()
+        val replies = Executors.newCachedThreadPool()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val transport = GatewayHttpTransport(Duration.ofSeconds(1))
+        fun expect(method: String, route: String, after: String): CompletableFuture<Reply> {
+            val request = requests.poll(4, TimeUnit.SECONDS) ?: fail<Request>("$after: no $method $route")
+            assertEquals(method to route, request.method to request.uri.toString(), after)
+            assertEquals("Bearer $token", request.auth)
+            return request.reply
+        }
+        server.executor = replies
+        server.createContext(path) { exchange ->
+            exchange.use {
+                it.requestBody.readAllBytes()
+                val request = Request(it.requestMethod, it.requestURI, it.requestHeaders.getFirst("Authorization"), CompletableFuture())
+                requests.add(request)
+                val reply = request.reply.get(8, TimeUnit.SECONDS)
+                it.responseHeaders.add("Content-Type", reply.mediaType)
+                val bytes = reply.body.toByteArray()
+                it.sendResponseHeaders(reply.status, bytes.size.toLong())
+                it.responseBody.write(bytes)
+            }
+        }
+        server.start()
+        try {
+            val http = HttpLoginBackend(URI.create("http://127.0.0.1:${server.address.port}/api/v1/gateway/"), GatewayServiceCredential(token), transport, clock)
+            ScopedEndPoller(http, core, Duration.ofMillis(10), Duration.ofSeconds(3), 1).use {
+                expect("GET", "$path?limit=1", "initial poll").complete(Reply(200, commands(oldCommand)))
+                expect("POST", "$path/$old/claim", "issued command").complete(Reply(503, error("AUTHORIZATION_STATE_UNAVAILABLE")))
+                var read = expect("GET", "$path/$old", "claim reply unavailable")
+                for ((name, response) in listOf(
+                    "invalid JSON" to Reply(404, "{"),
+                    "wrong code" to Reply(404, error("STATE_CONFLICT")),
+                    "missing message" to Reply(404, """{"requestId":"fixture","error":{"code":"RESOURCE_NOT_FOUND"}}"""),
+                    "blank message" to Reply(404, error(message = " ")),
+                    "blank request ID" to Reply(404, error(requestId = "")),
+                    "wrong media type" to Reply(404, error(), "text/html"),
+                    "media type prefix" to Reply(404, error(), "application/json-impostor"),
+                    "conflicting success data" to Reply(404, error().dropLast(1) + ""","data":{"operationRef":"$fresh","state":"EXECUTED"}}"""),
+                    "non-404 same error code" to Reply(410, error()),
+                    "unauthorized" to Reply(401, error("AUTHENTICATION_REQUIRED")),
+                    "wrong operation" to Reply(200, data("""{"operationRef":"$fresh","state":"EXECUTED"}""")),
+                    "5xx" to Reply(503, error("AUTHORIZATION_STATE_UNAVAILABLE")),
+                )) {
+                    read.complete(response)
+                    read = expect("GET", "$path/$old", name)
+                }
+                val held = read
+                read = expect("GET", "$path/$old", "real HTTP timeout with no response")
+                held.complete(Reply(404, error()))
+                read.complete(Reply(404, error(), "Application/JSON; charset=utf-8"))
+                expect("GET", "$path?limit=1", "matching canonical 404 must free the saturated lane")
+                    .complete(Reply(200, commands(oldCommand)))
+                expect("GET", "$path?limit=1", "stale same-tick poll must not re-claim absent command")
+                    .complete(Reply(200, commands(freshCommand)))
+                expect("POST", "$path/$fresh/claim", "fresh independent arrival must be claimed once")
+                    .complete(Reply(200, data("""{"operationId":"$fresh","allowed":false,"expiresAt":null}""")))
+                expect("GET", "$path/$fresh", "fresh command reconciliation")
+                    .complete(Reply(200, data("""{"operationRef":"$fresh","state":"NO_ACTION"}""")))
+                expect("GET", "$path?limit=1", "fresh command must settle without repeat claim or receipt")
+                    .complete(Reply(200, commands("")))
+                assertTrue(oldOwner.active && freshOwner.active)
+                assertTrue(oldOwner.disconnects.isEmpty() && freshOwner.disconnects.isEmpty())
+            }
+        } finally {
+            transport.shutdown(); server.stop(0); replies.shutdownNow()
         }
     }
 
