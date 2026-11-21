@@ -37,6 +37,8 @@ public final class NativeLoginAdapter {
     private final Executor submissions;
     private final long nativeEndTimeoutMs;
     private final java.util.Set<CompletableFuture<Unit>> nativeEnds=ConcurrentHashMap.newKeySet();
+    private volatile NativeSourceObserver sourceObserver=(handle,attempt,socket,player)->{};
+    public void sourceObserver(NativeSourceObserver observer){this.sourceObserver=java.util.Objects.requireNonNull(observer);}
 
     public NativeLoginAdapter(ProxyServer proxy, LoginCoordinator core, Function<PreLoginEvent, LoginHello> hellos,
                               BiConsumer<String, Map<String, Object>> observations, int maximumTracked,
@@ -71,6 +73,8 @@ public final class NativeLoginAdapter {
         return EventTask.resumeWhenComplete(onOwner(physical, () -> {
             if(lifecycle instanceof NativeClosureHealth health && !health.acceptingNativeWork()){physical.close(false);return CompletableFuture.completedFuture(Unit.INSTANCE);}
             Channel channel = new Channel(physical, snapshot.handle());
+            final java.net.SocketAddress sourceSocket=physical.getChannel().remoteAddress();
+            final java.net.SocketAddress sourcePlayer=physical.getRemoteAddress();
             synchronized (channels) {
                 if (channels.size() >= maximumTracked || channels.putIfAbsent(channel.handle, channel) != null) {
                     physical.close(false);
@@ -93,6 +97,9 @@ public final class NativeLoginAdapter {
             }
             return core.begin(channel, hello).handleAsync((decision, failure) -> {
                 if (failure == null && channel.isActive()) {
+                    if(sourceSocket instanceof java.net.InetSocketAddress actual && sourcePlayer instanceof java.net.InetSocketAddress observed) {
+                        try{sourceObserver.observed(channel.handle,decision.getAttemptId(),actual,observed);}catch(RuntimeException ignored){/* Evidence is optional; never alter native login. */}
+                    }
                     event.setResult(decision.getMode() == AuthenticationMode.PREMIUM
                         ? PreLoginEvent.PreLoginComponentResult.forceOnlineMode()
                         : PreLoginEvent.PreLoginComponentResult.forceOfflineMode());

@@ -34,7 +34,7 @@ class HttpLoginBackend(
     credential: GatewayServiceCredential,
     private val transport: GatewayHttpTransport,
     private val clock: Clock,
-) : LoginBackend, NativeConnectionLifecycle, NativeClosureLookup, TargetAdmission, GatewayExecutionBackend {
+) : LoginBackend, NativeConnectionLifecycle, NativeClosureLookup, TargetAdmission, GatewayExecutionBackend, ScopedEndBackend {
     private val gson = GsonBuilder().serializeNulls().create()
     private val headers = mapOf("Authorization" to "Bearer ${credential.value}", "Accept" to "application/json")
     init {
@@ -180,6 +180,32 @@ class HttpLoginBackend(
             Unit
         }
     }
+    override fun pollScoped(limit: Int): CompletionStage<List<ScopedEndCommand>> {
+        require(limit in 1..100)
+        return response(transport.get(base.resolve("scoped-end-commands?limit=$limit"),headers),200){data->
+            val rows=data.get("commands") ?: invalid();if(!rows.isJsonArray || rows.asJsonArray.size()>limit)invalid()
+            rows.asJsonArray.map{element->if(!element.isJsonObject)invalid();val r=element.asJsonObject
+                if(r.keySet()!=setOf("operationId","connectionId","nativeHandle","serverId","transferId","transferSequence","executionVersion","authorizeUntil"))invalid()
+                ScopedEndCommand(uuid(r,"operationId"),id(r,"connectionId"),uuid(r,"nativeHandle"),id(r,"serverId"),uuid(r,"transferId"),version(r,"transferSequence"),version(r,"executionVersion"),instant(r,"authorizeUntil"))
+            }.also{rows->if(rows.map{it.operationId}.toSet().size!=rows.size)invalid()}
+        }
+    }
+    override fun claimScoped(command:ScopedEndCommand, proof:ScopedEndProof):CompletionStage<ScopedEndClaim> =
+        response(transport.postJson(base.resolve("scoped-end-commands/${command.operationId}/claim"),gson.toJson(proof),headers),200){data->
+            if(data.keySet()!=setOf("operationId","allowed","expiresAt") || uuid(data,"operationId")!=command.operationId || !data["allowed"].isJsonPrimitive || !data["allowed"].asJsonPrimitive.isBoolean)invalid()
+            val allowed=data["allowed"].asBoolean;val expires=if(data["expiresAt"].isJsonNull)null else instant(data,"expiresAt")
+            if(allowed && (expires==null || !clock.instant().isBefore(expires) || expires.isAfter(command.authorizeUntil)))invalid()
+            ScopedEndClaim(command.operationId,allowed,expires)
+        }
+    override fun receiptScoped(command:ScopedEndCommand, receipt:ScopedEndReceipt):CompletionStage<Unit> =
+        response(transport.postJson(base.resolve("scoped-end-commands/${command.operationId}/receipt"),gson.toJson(receipt),headers),200){data->
+            if(uuid(data,"operationRef")!=command.operationId || text(data,"state") !in setOf("NO_ACTION","EXECUTED","UNCERTAIN"))invalid();Unit
+        }
+    override fun readScoped(command:ScopedEndCommand):CompletionStage<ScopedEndStatus> =
+        response(transport.get(base.resolve("scoped-end-commands/${command.operationId}"),headers),200){data->
+            if(uuid(data,"operationRef")!=command.operationId)invalid();val state=text(data,"state")
+            if(state !in setOf("PENDING","CLAIMED","NO_ACTION","EXECUTED","UNCERTAIN"))invalid();ScopedEndStatus(command.operationId,state)
+        }
 
     private fun <T> post(path: String, operation: UUID, body: JsonObject, status: Int, decode: (JsonObject) -> T): CompletionStage<T> =
         response(transport.postJson(base.resolve(path), gson.toJson(body), headers + ("Idempotency-Key" to operation.toString())), status, decode)

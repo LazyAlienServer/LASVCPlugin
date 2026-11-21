@@ -44,10 +44,13 @@ public final class VelocityPProvider implements GatewayNativeProvider {
         }catch(Exception failure){throw new IllegalStateException("Native provider verification failed");}
     }
 
-    private static final class Platform implements GatewayPlatform,LoginWaiting {
+    private static final class Platform implements GatewayPlatform,LoginWaiting,SourceAwarePlatform {
         private final ProxyServer proxy;private final GatewaySettings settings;private final BiConsumer<String,Map<String,Object>> observations;
         private final Limbo waiting;private NativeLoginAdapter adapter;private LoginCoordinator core;private ConfirmationPoller confirmations;
         private Object owner;private boolean commandRegistered;private boolean closed;
+        private NativeSourceObserver sourceObserver=(handle,attempt,socket,player)->{};
+        @Override public boolean getProxyProtocolEnabled(){return ((com.velocitypowered.proxy.VelocityServer)proxy).getConfiguration().isProxyProtocol();}
+        @Override public void installSourceObserver(NativeSourceObserver observer){sourceObserver=java.util.Objects.requireNonNull(observer);if(adapter!=null)adapter.sourceObserver(observer);}
         Platform(ProxyServer proxy,LimboFactory factory,GatewaySettings settings,BiConsumer<String,Map<String,Object>> observations){
             this.proxy=proxy;this.settings=settings;this.observations=observations;
             waiting=factory.createLimbo(factory.createVirtualWorld(Dimension.THE_END,0,64,0,0,0)).setName("LASLOG confirmation")
@@ -65,6 +68,7 @@ public final class VelocityPProvider implements GatewayNativeProvider {
                 if(protocol!=758)throw new LoginFailure("UNVERIFIED_PROTOCOL_PROVENANCE");
                 return new LoginHello(event.getUsername(),protocol,protocol,UuidSource.ABSENT,null);
             },observations,settings.getLogin().getMaximumConnections(),lifecycle,services,settings.getLogin().getServiceTimeout());
+            adapter.sourceObserver(sourceObserver);
             proxy.getEventManager().register(owner,this);
             adapter.register(owner);
             proxy.getCommandManager().register(proxy.getCommandManager().metaBuilder("laslog").plugin(owner).build(),(SimpleCommand)invocation->{

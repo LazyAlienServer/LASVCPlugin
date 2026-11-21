@@ -17,12 +17,13 @@ class GatewayRuntime private constructor(
     private val closures: DurableNativeClosureLifecycle, private val services: ThreadPoolExecutor,
     private val transports: List<GatewayHttpTransport>,
     private val discovery: GatewayEndpointDiscovery,
+    private val scoped: ScopedEndPoller?,
 ) {
     private val closing = AtomicBoolean()
     private val stopped = CompletableFuture<Unit>()
     fun shutdown(): CompletionStage<Unit> {
         if (!closing.compareAndSet(false, true)) return stopped
-        discovery.close(); confirmations.close(); execution.close()
+        discovery.close(); confirmations.close(); execution.close(); scoped?.close()
         core.shutdown().handle { _, failure -> failure }.thenCompose { first ->
             platform.drainNativeEnds().handle { _, failure -> first ?: failure }
         }
@@ -72,6 +73,7 @@ class GatewayRuntime private constructor(
                 val closures = DurableNativeClosureLifecycle(journal, closureBackend, closureBackend, clock, settings.closures)
                 cleanup.remove(journalCleanup); cleanup.addFirst { closures.close() }
                 val platform = provider.prepare(proxy, settings, observations); cleanup.addFirst { platform.close() }
+                if(platform is SourceAwarePlatform)platform.installSourceObserver(HttpNativeSourceObserver.configured(settings.backend,credential,serviceHttp,services,environment,platform.proxyProtocolEnabled))
                 val core = LoginCoordinator(backend, discovery, platform.waiting, discovery.names().associateWith { it }, settings.confirmationOrigin,
                     settings.login, clock, services, EndObserver { value ->
                         observations.accept("CONNECTION_END", mapOf("status" to value.status.name))
@@ -97,10 +99,11 @@ class GatewayRuntime private constructor(
                 val execution = GatewayExecutionPoller(observed, core, settings.executionWait, settings.executionInterval,
                     settings.executionTimeout, settings.executionBatch)
                 cleanup.addFirst { execution.close() }
+                val scoped=if(environment["LASLOG_SCOPED_END_ENABLED"]=="true")ScopedEndPoller(commands,core,settings.executionInterval,settings.executionTimeout,settings.executionBatch).also{cleanup.addFirst{it.close()}}else null
                 platform.register(owner, core, closures, services, confirmations)
                 discovery.start(core, settings.endpointInterval)
                 return GatewayRuntime(core, platform, confirmations, execution, closures, services,
-                    listOf(serviceHttp, executionHttp, closureHttp), discovery)
+                    listOf(serviceHttp, executionHttp, closureHttp), discovery,scoped)
             } catch (failure: Throwable) {
                 cleanup.forEach { action -> try { action() } catch (_: Exception) { } }
                 throw failure

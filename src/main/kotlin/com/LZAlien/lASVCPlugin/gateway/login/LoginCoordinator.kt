@@ -63,6 +63,8 @@ class LoginCoordinator(
         var activeTarget: String? = null
         var activeVersion: Long? = null
         var activeBusinessTarget: String? = null
+        var activeTransfer: UUID? = null
+        var activeArrivalSequence: Long? = null
         val resolvedTargets = mutableMapOf<String, String>()
     }
     private data class NativeTransfer(val key: String, val version: Long, val permit: TransferPermit, val businessTarget: String)
@@ -347,6 +349,8 @@ class LoginCoordinator(
                                 context.activeTarget = targetKey
                                 context.activeVersion = executionVersion
                                 context.activeBusinessTarget = businessTarget
+                                context.activeTransfer = transfer
+                                context.activeArrivalSequence = sequence
                                 context.waitingEntered = false
                                 context.waitingEntry = null
                                 context.waitingDeadline = null
@@ -388,6 +392,41 @@ class LoginCoordinator(
                     if (actual in targets.keys) context.activeBusinessTarget ?: targets[actual] else null, if (actual in targets.keys) context.activeVersion else null, true))
             }
         }
+    }
+
+    /** Native-owner precheck and final recheck surround an asynchronous one-shot server claim. */
+    fun scopedEnd(command: ScopedEndCommand, claim: (ScopedEndProof) -> CompletionStage<ScopedEndClaim>): CompletionStage<ScopedEndReceipt> {
+        val proof = ScopedEndProof(command.connectionId,command.nativeHandle,command.serverId,command.transferId,
+            command.transferSequence.toString(),command.executionVersion.toString())
+        val context=synchronized(lock){sessions[command.nativeHandle]}
+            ?: return done(ScopedEndReceipt(proof,"UNKNOWN"))
+        return run(context,fatal=false){
+            val initial=scopedCondition(context,command)
+            if(initial!=null)return@run done(ScopedEndReceipt(proof,initial))
+            val backend=context.channel.currentBackend();val sequence=context.transferSequence;val fence=context.authorizationFence
+            claim(proof).handleAsync({ allowed,failure ->
+                if(failure!=null)return@handleAsync done(ScopedEndReceipt(proof,"UNCERTAIN"))
+                if(!allowed.allowed || allowed.operationId!=command.operationId)return@handleAsync done(ScopedEndReceipt(proof,"STALE"))
+                val until=allowed.expiresAt
+                val condition=scopedCondition(context,command)
+                if(until==null || !clock.instant().isBefore(until) || !clock.instant().isBefore(command.authorizeUntil)
+                    || backend!=context.channel.currentBackend() || sequence!=context.transferSequence || fence!=context.authorizationFence || condition!=null)
+                    return@handleAsync done(ScopedEndReceipt(proof,condition?:"STALE"))
+                val closed=context.channel.physicalClosed()
+                terminate(context,"SCOPED_SERVER_CONNECTION_ENDED",notify=false)
+                closed.thenApply{ScopedEndReceipt(proof,"PHYSICAL_CLOSED")}
+            },context.channel.owner).thenCompose{it}
+        }
+    }
+    private fun scopedCondition(context:Session,c:ScopedEndCommand):String? {
+        if(!valid(context) || context.phase!=LoginPhase.IDENTITY_CONFIRMED || context.registered?.connectionId!=c.connectionId)return "UNKNOWN"
+        if(!clock.instant().isBefore(c.authorizeUntil))return "STALE"
+        val actual=context.channel.currentBackend() ?: return "UNKNOWN"
+        if(context.activeTarget!=actual || context.activeBusinessTarget==null || context.activeTransfer==null || context.activeArrivalSequence==null)return "UNKNOWN"
+        if(context.activeBusinessTarget!=c.serverId)return "OTHER"
+        if(context.activeTransfer!=c.transferId || context.activeArrivalSequence!=c.transferSequence || context.activeVersion!=c.executionVersion
+            || context.transferSequence!=c.transferSequence || context.nativeTransfers.isNotEmpty())return "STALE"
+        return null
     }
 
     /** Trusted invalidation hint prevents an old local decision commit; fresh server checks are still required. */
