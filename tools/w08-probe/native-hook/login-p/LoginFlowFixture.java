@@ -8,6 +8,7 @@ import com.google.gson.Gson;
 import com.google.inject.Inject;
 import com.velocitypowered.api.event.EventTask;
 import com.velocitypowered.api.event.Subscribe;
+import com.velocitypowered.api.event.connection.PostLoginEvent;
 import com.velocitypowered.api.event.connection.PreLoginEvent;
 import com.velocitypowered.api.event.player.GameProfileRequestEvent;
 import com.velocitypowered.api.event.proxy.*;
@@ -80,7 +81,9 @@ public final class LoginFlowFixture {
             for (var player : proxy.getAllPlayers()) {
                 var channel = adapter.find(player);
                 if (channel == null || !requested.add(channel.getNativeHandle().toString())) continue;
-                core.refreshConfirmation(channel).thenCompose(view -> core.requestTarget(channel, "game")).whenComplete((result, failure) ->
+                core.refreshConfirmation(channel).thenCompose(view -> core.admitTarget(channel, "game", permit -> {
+                    throw new IllegalStateException("Denied fixture must never receive a permit");
+                })).whenComplete((result, failure) ->
                     emit("CONFIRMED_TARGET_RESULT", Map.of("handle", channel.getNativeHandle().toString(),
                         "disposition", failure == null ? result.getDisposition() : "UNCONFIRMED")));
             }
@@ -92,6 +95,16 @@ public final class LoginFlowFixture {
             event.setResult(PreLoginEvent.PreLoginComponentResult.denied(Component.text("W08-P explicit denial")));
             emit("PRIOR_DENIAL", Map.of("name", event.getUsername()));
         }
+    }
+
+    @Subscribe public void registered(PostLoginEvent event) {
+        var channel = adapter.find(event.getPlayer());
+        if (channel == null) return;
+        channel.getOwner().execute(() -> {
+            emit("POST_REGISTERED", Map.of("handle", channel.getNativeHandle().toString(), "registered", channel.isRegistered()));
+            core.presentWaiting(channel).whenComplete((view, failure) ->
+                emit("WAITING_READY", Map.of("handle", channel.getNativeHandle().toString(), "success", failure == null)));
+        });
     }
 
     @Subscribe public void tamper(GameProfileRequestEvent event) {
@@ -204,12 +217,6 @@ public final class LoginFlowFixture {
             if (!channel.isOwnerThread() || !channel.isRegistered()) throw new IllegalStateException("Challenge outside owner/native registration");
             ((NativeLoginAdapter.Channel) channel).player().sendMessage(Component.text("W08-P confirm in browser").clickEvent(ClickEvent.openUrl(link.getUri().toString())));
             emit("CHALLENGE_PRESENTED", Map.of("handle", channel.getNativeHandle().toString(), "ownerThread", true));
-            return CompletableFuture.completedFuture(Unit.INSTANCE);
-        }
-        @Override public CompletionStage<Unit> status(LoginChannel channel, String reasonCode) {
-            if (!channel.isOwnerThread()) throw new IllegalStateException("Status outside owner");
-            ((NativeLoginAdapter.Channel) channel).player().sendMessage(Component.text(reasonCode));
-            emit("WAITING_STATUS", Map.of("handle", channel.getNativeHandle().toString(), "reason", reasonCode));
             return CompletableFuture.completedFuture(Unit.INSTANCE);
         }
     }

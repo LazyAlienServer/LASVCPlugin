@@ -50,7 +50,14 @@ class GatewayRuntime private constructor(
                            environment: Map<String, String>, observations: BiConsumer<String, Map<String, Any>>,
                            provider: GatewayNativeProvider): GatewayRuntime {
             require(provider.id == settings.provider) { "Native provider mismatch" }
-            require(proxy.getServer(settings.initialTarget).isPresent) { "Initial target missing from Velocity" }
+            val waitingInfo = settings.waitingServer?.let { name ->
+                val info = proxy.getServer(name).orElse(null)?.serverInfo
+                require(info?.name == name) { "Waiting server missing from Velocity" }
+                require(proxy.allServers.none { it.serverInfo.name != name && it.serverInfo.address == info.address }) {
+                    "Waiting server must be a dedicated backend"
+                }
+                info
+            }
             val credential = GatewayServiceCredential(environment[settings.credentialEnvironment]
                 ?: throw IllegalArgumentException("Gateway credential environment is missing"))
             val cleanup = ArrayDeque<() -> Unit>()
@@ -65,7 +72,9 @@ class GatewayRuntime private constructor(
                 val executionHttp = transport(settings.executionTimeout)
                 val closureHttp = transport(settings.closures.requestTimeout)
                 val backend = HttpLoginBackend(settings.backend, credential, serviceHttp, clock)
-                val discovery = GatewayEndpointDiscovery(proxy, settings.backend, credential, serviceHttp, backend).also { cleanup.addFirst { it.close() } }
+                val discovery = GatewayEndpointDiscovery(proxy, settings.backend, credential, serviceHttp, backend,
+                    settings.waitingServer, waitingInfo?.address)
+                    .also { cleanup.addFirst { it.close() } }
                 val journal = NativeClosureJournal(settings.journalDirectory, settings.backend,
                     UUID.fromString(environment.getValue(settings.credentialEnvironment).substringBefore('.')), settings.closures)
                 val journalCleanup = { journal.close() }; cleanup.addFirst(journalCleanup)
@@ -79,12 +88,8 @@ class GatewayRuntime private constructor(
                         observations.accept("CONNECTION_END", mapOf("status" to value.status.name))
                     })
                 val confirmations = ConfirmationPoller(core, settings.confirmationInterval, settings.login.maximumConnections) { channel, _ ->
-                    platform.waiting.status(channel, "LASLOG identity confirmed")
+                    platform.confirmed(channel)
                     observations.accept("SERVER_CONFIRMATION_OBSERVED", mapOf("handle" to channel.nativeHandle.toString()))
-                    if (settings.autoEnter) core.requestTarget(channel, settings.initialTarget).whenCompleteAsync({ result, failure ->
-                        observations.accept("DIRECT_ADMISSION_RESULT", mapOf("handle" to channel.nativeHandle.toString(),
-                            "disposition" to (result?.disposition ?: "UNCONFIRMED"), "reason" to (result?.reasonCode ?: if (failure == null) "NONE" else "UNAVAILABLE")))
-                    }, channel.owner)
                 }
                 cleanup.addFirst { confirmations.close() }
                 val commands = HttpLoginBackend(settings.backend, credential, executionHttp, clock)

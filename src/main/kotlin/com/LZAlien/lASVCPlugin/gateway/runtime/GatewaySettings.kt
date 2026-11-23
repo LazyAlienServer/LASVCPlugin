@@ -11,13 +11,31 @@ import java.util.Properties
 /** Explicit local configuration;the Bearer value is obtained separately and is never a property. */
 class GatewaySettings private constructor(
     val backend: URI, val confirmationOrigin: URI, val credentialEnvironment: String,
-    val provider: String, val initialTarget: String, val autoEnter: Boolean,
+    val provider: String, val waitingServer: String?,
+    val confirmationMessage: ConfirmationMessage,
     val login: LoginLimits, val httpTimeout: Duration, val serviceThreads: Int, val serviceQueue: Int,
     val confirmationInterval: Duration, val endpointInterval: Duration, val executionWait: Duration, val executionInterval: Duration,
     val executionTimeout: Duration, val executionBatch: Int, val journalDirectory: Path,
     val closures: NativeClosureLimits,
 ) {
     override fun toString() = "GatewaySettings(provider=$provider, targets=[Velocity discovery], credential=[external])"
+
+    class ConfirmationMessage private constructor(val prefix: String, val label: String, val suffix: String) {
+        companion object {
+            private const val MAX_LENGTH = 256
+            private const val DEFAULT = "按 T 打开聊天，然后点击 {{[打开网页确认本次连接]}}"
+            private const val TEXT_CHAR = "[^{}\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]"
+            private val TEMPLATE = Regex("($TEXT_CHAR*)\\{\\{($TEXT_CHAR+)\\}\\}($TEXT_CHAR*)")
+
+            internal fun parse(value: String?): ConfirmationMessage {
+                val text = value ?: DEFAULT
+                if (text.length > MAX_LENGTH) throw InvalidConfirmationMessage()
+                val (prefix, label, suffix) = TEMPLATE.matchEntire(text)?.destructured ?: throw InvalidConfirmationMessage()
+                if (label.isBlank()) throw InvalidConfirmationMessage()
+                return ConfirmationMessage(prefix, label, suffix)
+            }
+        }
+    }
 
     companion object {
         fun load(file: Path): GatewaySettings {
@@ -54,10 +72,13 @@ class GatewaySettings private constructor(
             require(endpoint(origin) && origin.scheme == "https" && origin.rawPath in setOf("", "/")) { "Invalid confirmation origin" }
             val credential = required("credential-environment")
             require(Regex("[A-Z][A-Z0-9_]{0,127}").matches(credential)) { "Invalid credential environment name" }
-            val provider = required("provider"); require(provider == "velocity-p-snapshot16") { "Unsupported native provider" }
+            val provider = required("provider"); require(provider == "velocity-native-cutover-snapshot16") { "Unsupported native provider" }
+            require(required("login-ingress") == "direct") { "Native login provenance requires direct Minecraft ingress" }
             require(values.stringPropertyNames().none { it.startsWith("target.") }) { "Manual target mappings are no longer supported; bind discovered endpoints in LASLOG" }
-            val initial = required("initial-target"); require(Regex("[A-Za-z0-9_-]{1,64}").matches(initial)) { "Invalid initial target" }
-            val auto = boolean("auto-enter")
+            val waitingServer = (values.remove("waiting-server") as? String)?.also {
+                require(Regex("[A-Za-z0-9_-]{1,64}").matches(it)) { "Invalid waiting server" }
+            }
+            val confirmationMessage = ConfirmationMessage.parse(values.remove("confirmation-message") as? String)
             val http = duration("http-timeout", Duration.ofMillis(100), Duration.ofSeconds(30))
             val service = duration("service-timeout", http, Duration.ofSeconds(60))
             val transfer = duration("transfer-timeout", Duration.ofMillis(100), Duration.ofMinutes(1))
@@ -80,10 +101,14 @@ class GatewaySettings private constructor(
             val timeout = duration("journal-request-timeout", Duration.ofMillis(100), Duration.ofSeconds(30))
             val recoveryBatch = integer("journal-batch", 1..records)
             require(values.isEmpty()) { "Unknown gateway setting" }
-            return GatewaySettings(base, origin, credential, provider, initial, auto,
+            return GatewaySettings(base, origin, credential, provider, waitingServer, confirmationMessage,
                 LoginLimits(service, waiting, capacity, transfer), http, threads, queue, confirmation, endpoints,
                 executionWait, executionInterval, executionTimeout, batch, journal,
                 NativeClosureLimits(records, bytes, retention, interval, timeout, recoveryBatch))
         }
     }
 }
+
+internal class InvalidConfirmationMessage : IllegalArgumentException(
+    "Invalid gateway setting: confirmation-message; use one {{non-blank label}}, no other braces or control characters, and at most 256 UTF-16 code units."
+)

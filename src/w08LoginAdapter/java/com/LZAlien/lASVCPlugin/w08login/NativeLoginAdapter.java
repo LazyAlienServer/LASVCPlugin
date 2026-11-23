@@ -5,10 +5,6 @@ import com.velocitypowered.api.event.EventTask;
 import com.velocitypowered.api.event.Subscribe;
 import com.velocitypowered.api.event.ResultedEvent.ComponentResult;
 import com.velocitypowered.api.event.connection.*;
-import com.velocitypowered.api.event.player.ServerPreConnectEvent;
-import com.velocitypowered.api.event.player.ServerPostConnectEvent;
-import com.velocitypowered.api.event.player.KickedFromServerEvent;
-import com.velocitypowered.api.proxy.server.RegisteredServer;
 import com.velocitypowered.api.proxy.*;
 import com.velocitypowered.proxy.connection.MinecraftConnection;
 import com.velocitypowered.proxy.connection.client.ConnectedPlayer;
@@ -32,6 +28,9 @@ public final class NativeLoginAdapter {
     private final Function<PreLoginEvent, LoginHello> hellos;
     private final BiConsumer<String, Map<String, Object>> observations;
     private final ConcurrentMap<UUID, Channel> channels = new ConcurrentHashMap<>();
+    public boolean acceptingNativeWork() {
+        return !(lifecycle instanceof NativeClosureHealth health) || health.acceptingNativeWork();
+    }
     private final int maximumTracked;
     private final NativeConnectionLifecycle lifecycle;
     private final Executor submissions;
@@ -174,71 +173,12 @@ public final class NativeLoginAdapter {
         }));
     }
 
-    @Subscribe public void post(PostLoginEvent event) {
-        Channel channel = find(event.getPlayer());
-        if (channel == null) { event.getPlayer().disconnect(Component.text("Login context unavailable")); return; }
-        // Deliberately no EventTask: the initial server is selected only AFTER PostLogin completes.
-        channel.getOwner().execute(() -> {
-            emit("POST_REGISTERED", channel, "registered", channel.isRegistered());
-            core.snapshot(channel).thenAcceptAsync(view -> {
-                if (view.getPhase() == LoginPhase.WAITING_CONFIRMATION) {
-                    core.presentWaiting(channel).whenComplete((shown, failure) ->
-                        emit("WAITING_READY", channel, "success", failure == null));
-                }
-            }, channel.getOwner());
-        });
-    }
-
-    @Subscribe(priority = Short.MIN_VALUE)
-    public EventTask target(ServerPreConnectEvent event) {
-        Channel channel = find(event.getPlayer());
-        var selected = event.getResult().getServer();
-        // Fail closed even if owner dispatch is rejected or an event continuation fails.
-        event.setResult(ServerPreConnectEvent.ServerResult.denied());
-        if (channel == null) return null;
-        return EventTask.resumeWhenComplete(onOwner(channel.physical, () -> {
-            if(lifecycle instanceof NativeClosureHealth health && !health.acceptingNativeWork())return CompletableFuture.completedFuture(Unit.INSTANCE);
-            if (selected.isEmpty()) { core.invalidate(channel); return CompletableFuture.completedFuture(Unit.INSTANCE); }
-            String key = selected.get().getServerInfo().getName();
-            PendingTransfer pending = channel.pending;
-            if (pending != null && pending.key.equals(key) && pending.permit.claim(key)) {
-                event.setResult(ServerPreConnectEvent.ServerResult.allowed(selected.get()));
-                emit("TARGET_PERMIT_CLAIMED", channel, "target", key);
-            } else {
-                event.setResult(ServerPreConnectEvent.ServerResult.denied());
-                emit("TARGET_INTERCEPTED", channel, "target", key);
-                // Avoid recursive authorization of our own guarded request; redirects cannot consume its permit.
-                if (pending == null) core.requestTarget(channel, key).thenAccept(result ->
-                    emit("TARGET_RESULT", channel, "disposition", result.getDisposition()));
-            }
-            return CompletableFuture.completedFuture(Unit.INSTANCE);
-        }));
-    }
-
     public Channel find(Player player) {
         if (!(player instanceof ConnectedPlayer connected)) return null;
         W08NativeSnapshot snapshot = player.w08NativeSnapshot();
         Channel channel = snapshot == null ? null : channels.get(snapshot.handle());
         return channel != null && channel.physical == connected.getConnection()
             && (channel.player == null || channel.player == player) ? channel : null;
-    }
-    @Subscribe public void transferArrived(ServerPostConnectEvent event){
-        Channel channel=find(event.getPlayer());if(channel==null)return;
-        channel.getOwner().execute(()->{
-            PendingTransfer pending=channel.pending;
-            if(pending!=null && pending.arrival!=null)pending.arrival.complete(pending.key.equals(channel.currentBackend()));
-        });
-    }
-    @Subscribe public EventTask transferFailed(KickedFromServerEvent event){
-        Channel channel=find(event.getPlayer());if(channel==null || !event.kickedDuringServerConnect())return null;
-        return EventTask.resumeWhenComplete(onOwner(channel.physical,()->{
-            PendingTransfer pending=channel.pending;
-            if(pending!=null && pending.arrival!=null){
-                event.setResult(KickedFromServerEvent.Notify.create(Component.text("Target connection failed")));
-                pending.arrival.complete(false);
-            }
-            return CompletableFuture.completedFuture(Unit.INSTANCE);
-        }));
     }
 
     public void probeOwners() {
@@ -301,15 +241,11 @@ public final class NativeLoginAdapter {
         observations.accept(kind, row);
     }
 
-    private record PendingTransfer(String key, TransferPermit permit,CompletableFuture<Boolean> arrival) { }
-
     public final class Channel implements LoginChannel {
         private final MinecraftConnection physical;
         private final UUID handle;
         private final UUID nativeEndOperation=UUID.randomUUID();
         private volatile ConnectedPlayer player;
-        private PendingTransfer pending;
-        private java.util.function.Consumer<RegisteredServer> waitingExit;
         private Channel(MinecraftConnection physical, UUID handle) { this.physical = physical; this.handle = handle; }
         @Override public UUID getNativeHandle() { return handle; }
         @Override public Executor getOwner() { return physical.eventLoop(); }
@@ -322,28 +258,7 @@ public final class NativeLoginAdapter {
         @Override public String currentBackend() {
             return player == null ? null : player.getCurrentServer().map(server -> server.getServerInfo().getName()).orElse(null);
         }
-        public Player player() { return player; }
-        /** Register the exact current waiting adapter's public exit hook;never a target-authorization bypass. */
-        public void waitingExit(java.util.function.Consumer<RegisteredServer> exit){
-            if(!isOwnerThread())throw new IllegalStateException("Waiting exit outside native owner");waitingExit=exit;
-        }
-        @Override public CompletionStage<Boolean> transfer(String targetKey, TransferPermit permit) {
-            if (!isOwnerThread() || !isActive() || !isRegistered()) return CompletableFuture.completedFuture(false);
-            var target = proxy.getServer(targetKey);
-            if (target.isEmpty()) return CompletableFuture.completedFuture(false);
-            var exit=waitingExit;waitingExit=null;
-            PendingTransfer request = new PendingTransfer(targetKey, permit,exit==null?null:new CompletableFuture<>());
-            pending = request;
-            if(exit!=null){
-                try{exit.accept(target.get());}
-                catch(RuntimeException failure){if(pending==request)pending=null;return CompletableFuture.failedFuture(failure);}
-                return request.arrival.handleAsync((arrived,failure)->{if(pending==request)pending=null;return failure==null && Boolean.TRUE.equals(arrived);},getOwner());
-            }
-            return player.createConnectionRequest(target.get()).connect().handleAsync((result, failure) -> {
-                if (pending == request) pending = null;
-                return failure == null && result.isSuccessful();
-            }, getOwner());
-        }
+        public ConnectedPlayer player() { return player; }
         @Override public void disconnect(String reason) {
             if (!isOwnerThread()) throw new IllegalStateException("Native disconnect outside physical owner");
             if (player == null) physical.close(false); else player.disconnect(Component.text(reason));

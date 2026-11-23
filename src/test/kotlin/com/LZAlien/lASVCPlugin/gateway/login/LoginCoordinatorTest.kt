@@ -62,7 +62,7 @@ class LoginCoordinatorTest {
         override fun isActive(): Boolean { assertTrue(isOwnerThread()); return active }
         override fun isRegistered(): Boolean { assertTrue(isOwnerThread()); return registered }
         override fun currentBackend(): String? { assertTrue(isOwnerThread()); return backend }
-        override fun transfer(targetKey: String, permit: TransferPermit) = transferAction(targetKey, permit)
+        fun request(core: LoginCoordinator, target: String) = core.admitTarget(this, target) { permit -> transferAction(target, permit) }
         override fun disconnect(reason: String) {
             assertTrue(isOwnerThread()); disconnects.add(reason)
             if (disconnectFailure) throw IllegalStateException("fixture native close failed")
@@ -73,21 +73,17 @@ class LoginCoordinatorTest {
         override fun close() { executor.shutdownNow(); executor.awaitTermination(3, TimeUnit.SECONDS) }
     }
     private class Waiting : LoginWaiting {
-        override val environment = WaitingEnvironment(WaitingKind.PAPER, "waiting")
+        override val environment = WaitingEnvironment(WaitingKind.EXTERNAL, "waiting")
         val entered = CopyOnWriteArrayList<UUID>()
         val links = CopyOnWriteArrayList<ConfirmationLink>()
-        val reasons = CopyOnWriteArrayList<String>()
         var enterFailure = false
         override fun enter(channel: LoginChannel): CompletionStage<Unit> {
             assertTrue(channel.isOwnerThread())
             entered.add(channel.nativeHandle)
-            return if (enterFailure) CompletableFuture.failedFuture(IllegalStateException("fixture configured Paper unavailable")) else ready(Unit)
+            return if (enterFailure) CompletableFuture.failedFuture(IllegalStateException("fixture external waiting unavailable")) else ready(Unit)
         }
         override fun present(channel: LoginChannel, link: ConfirmationLink): CompletionStage<Unit> {
             assertTrue(channel.isOwnerThread()); links.add(link); return ready(Unit)
-        }
-        override fun status(channel: LoginChannel, reasonCode: String): CompletionStage<Unit> {
-            assertTrue(channel.isOwnerThread()); reasons.add(reasonCode); return ready(Unit)
         }
     }
     private class Backend(private val clock: TestClock) : LoginBackend {
@@ -174,10 +170,10 @@ class LoginCoordinatorTest {
         assertEquals(backend.registrations.single().attemptId, view.attemptId)
         assertTrue(view.connectionId!!.startsWith("fixture-connection-"))
         assertTrue(waiting.entered.isEmpty()); assertTrue(backend.challenges.isEmpty())
-        assertEquals("CONNECTED", core.requestTarget(channel, "game-a").await().disposition)
+        assertEquals("CONNECTED", channel.request(core, "game-a").await().disposition)
         assertEquals(view.connectionId, admissionRequests.single().connectionId)
         assertEquals(listOf("game-a"), channel.transfers)
-        core.requestTarget(channel, "game-b").await()
+        channel.request(core, "game-b").await()
         assertEquals(listOf(1L, 2L), admissionRequests.map { it.transferSequence })
         assertNotEquals(admissionRequests[0].transferId, admissionRequests[1].transferId)
     }
@@ -185,16 +181,16 @@ class LoginCoordinatorTest {
     @Test fun `offline requires browser confirmation for each new connection then requests direct target admission`() {
         offline(); val core = core(); val channel = channel()
         assertEquals(LoginPhase.WAITING_CONFIRMATION, establish(core, channel).phase)
-        assertEquals("IDENTITY_CONFIRMATION_REQUIRED", core.requestTarget(channel, "game-a").await().reasonCode)
+        assertEquals("IDENTITY_CONFIRMATION_REQUIRED", channel.request(core, "game-a").await().reasonCode)
         assertTrue(admissionRequests.isEmpty())
         core.presentWaiting(channel).await()
         assertEquals(1, waiting.links.size)
         assertEquals(LoginPhase.IDENTITY_CONFIRMED, core.refreshConfirmation(channel).await().phase)
-        assertEquals("CONNECTED", core.requestTarget(channel, "game-a").await().disposition)
+        assertEquals("CONNECTED", channel.request(core, "game-a").await().disposition)
         assertEquals("managed-a", admissionRequests.single().targetServerId)
         val other = channel()
         assertEquals(LoginPhase.WAITING_CONFIRMATION, establish(core, other).phase)
-        assertEquals("IDENTITY_CONFIRMATION_REQUIRED", core.requestTarget(other, "game-a").await().reasonCode)
+        assertEquals("IDENTITY_CONFIRMATION_REQUIRED", other.request(core, "game-a").await().reasonCode)
     }
 
     @Test fun `unbound premium also waits while offline NONE cannot bypass current-owner confirmation`() {
@@ -214,7 +210,7 @@ class LoginCoordinatorTest {
         val view = establish(core, channel, nativeRegistered = false)
         assertEquals(LoginPhase.WAITING_CONFIRMATION, view.phase)
         assertTrue(waiting.entered.isEmpty()); assertTrue(backend.challenges.isEmpty())
-        assertEquals("NATIVE_LOGIN_NOT_REGISTERED", core.requestTarget(channel, "game-a").await().reasonCode)
+        assertEquals("NATIVE_LOGIN_NOT_REGISTERED", channel.request(core, "game-a").await().reasonCode)
         channel.registered = true
         core.presentWaiting(channel).await()
         assertEquals(1, waiting.entered.size)
@@ -339,18 +335,18 @@ class LoginCoordinatorTest {
         backend.readAction = { request -> ready(ConnectionState(request.operationId, request.connectionId, channel.nativeHandle, 4, RemoteConnectionState.ENDED)) }
         assertEquals(LoginPhase.ENDED, core.refreshConfirmation(channel).await().phase)
         assertFalse(channel.active)
-        assertEquals("CONNECTION_ENDED", core.requestTarget(channel, "game-a").await().reasonCode)
+        assertEquals("CONNECTION_ENDED", channel.request(core, "game-a").await().reasonCode)
     }
 
     @Test fun `unavailable B preserves actual A and no automatic gameplay fallback is attempted`() {
         val core = core(); val channel = channel(); establish(core, channel)
         channel.backend = "game-a"
         admissionAction = { ready(AdmissionResult.Unavailable("HTTP_503")) }
-        assertEquals("UNAVAILABLE", core.requestTarget(channel, "game-b").await().disposition)
+        assertEquals("UNAVAILABLE", channel.request(core, "game-b").await().disposition)
         assertEquals("game-a", channel.backend); assertTrue(channel.active)
         assertTrue(waiting.entered.isEmpty()); assertTrue(channel.transfers.isEmpty())
         assertEquals(1, admissionRequests.size)
-        assertEquals("SERVER_NOT_MANAGED", core.requestTarget(channel, "waiting").await().reasonCode)
+        assertEquals("SERVER_NOT_MANAGED", channel.request(core, "waiting").await().reasonCode)
         assertEquals(1, admissionRequests.size)
     }
 
@@ -358,16 +354,16 @@ class LoginCoordinatorTest {
         val core = core(); val channel = channel(); establish(core, channel)
         val first = CompletableFuture<AdmissionResult>()
         admissionAction = { request -> if (request.targetServerId == "managed-a") first else ready(AdmissionResult.Allowed("fixture-b", clock.now.plusSeconds(10), 0)) }
-        val a = core.requestTarget(channel, "game-a")
+        val a = channel.request(core, "game-a")
         waitUntil { admissionRequests.size == 1 }
-        assertEquals("CONNECTED", core.requestTarget(channel, "game-b").await().disposition)
+        assertEquals("CONNECTED", channel.request(core, "game-b").await().disposition)
         first.complete(AdmissionResult.Allowed("fixture-a", clock.now.plusSeconds(10), 0))
         assertEquals("STALE", a.await().disposition)
         assertEquals(listOf("game-b"), channel.transfers)
         var deferred: TransferPermit? = null
         val nativeDone = CompletableFuture<Boolean>()
         channel.transferAction = { _, permit -> deferred = permit; nativeDone }
-        val next = core.requestTarget(channel, "game-b")
+        val next = channel.request(core, "game-b")
         waitUntil { deferred != null }
         core.invalidate(channel).await()
         val delayedPermit = checkNotNull(deferred)
@@ -385,7 +381,7 @@ class LoginCoordinatorTest {
         var permit: TransferPermit? = null
         val nativeDone = CompletableFuture<Boolean>()
         channel.transferAction = { _, p -> permit = p; nativeDone }
-        val future = core.requestTarget(channel, "game-a")
+        val future = channel.request(core, "game-a")
         waitUntil { permit != null }
         val delayedPermit = checkNotNull(permit)
         assertFalse(delayedPermit.claim("game-a")) // Test thread is not the native owner.
@@ -398,20 +394,20 @@ class LoginCoordinatorTest {
             assertFalse(p.claim("game-b")); assertTrue(p.claim(key)); assertFalse(p.claim(key))
             channel.backend = key; ready(true)
         }
-        assertEquals("CONNECTED", core.requestTarget(channel, "game-a").await().disposition)
+        assertEquals("CONNECTED", channel.request(core, "game-a").await().disposition)
     }
 
     @Test fun `unknown direct admission reply grants nothing and a fresh target is independently evaluated`() {
         offline(); val core = core(); val channel = channel(); establish(core, channel)
         core.presentWaiting(channel).await(); core.refreshConfirmation(channel).await()
         admissionAction = { ready(AdmissionResult.Unavailable("REQUEST_FAILED")) }
-        assertEquals("UNAVAILABLE", core.requestTarget(channel, "game-a").await().disposition)
+        assertEquals("UNAVAILABLE", channel.request(core, "game-a").await().disposition)
         assertTrue(channel.transfers.isEmpty())
         backend.readAction = { request -> ready(ConnectionState(request.operationId, request.connectionId, channel.nativeHandle,
             3, RemoteConnectionState.IDENTITY_CONFIRMED, offlineSessionReady = true)) }
         core.refreshConfirmation(channel).await()
         admissionAction = { ready(AdmissionResult.Allowed("fixture-b", clock.now.plusSeconds(10), 0)) }
-        assertEquals("CONNECTED", core.requestTarget(channel, "game-b").await().disposition)
+        assertEquals("CONNECTED", channel.request(core, "game-b").await().disposition)
         assertEquals(listOf(1L, 2L), admissionRequests.map { it.transferSequence })
         assertNotEquals(admissionRequests.first().transferId, admissionRequests.last().transferId)
     }
@@ -419,7 +415,7 @@ class LoginCoordinatorTest {
     @Test fun `legacy empty allow is not accepted by new coordinator and service timeout never grants a login`() {
         val core = core(); val channel = channel(); establish(core, channel)
         admissionAction = { ready(AdmissionResult.Allowed()) }
-        assertEquals("UNCONFIRMED", core.requestTarget(channel, "game-a").await().disposition)
+        assertEquals("UNCONFIRMED", channel.request(core, "game-a").await().disposition)
         assertTrue(channel.transfers.isEmpty())
         backend.routeAction = { CompletableFuture() }
         val other = channel()
@@ -457,7 +453,7 @@ class LoginCoordinatorTest {
             val client = LasLogAdmissionClient(URI.create("http://127.0.0.1:${server.address.port}/gateway"),
                 mapOf("Authorization" to "Bearer fixture-service"), transport, clock)
             val core = core(targetAdmission = client); val channel = channel(); val ready = establish(core, channel)
-            assertEquals("CONNECTED", core.requestTarget(channel, "game-a").await().disposition)
+            assertEquals("CONNECTED", channel.request(core, "game-a").await().disposition)
             assertEquals(listOf(ready.connectionId), seen)
         } finally { transport.shutdown(); server.stop(0) }
     }
@@ -477,9 +473,9 @@ class LoginCoordinatorTest {
     @Test fun `unknown target supersedes an older pending allow instead of reviving the old transfer`() {
         val core = core(); val channel = channel(); establish(core, channel)
         val held = CompletableFuture<AdmissionResult>(); admissionAction = { held }
-        val old = core.requestTarget(channel, "game-a")
+        val old = channel.request(core, "game-a")
         waitUntil { admissionRequests.size == 1 }
-        assertEquals("SERVER_NOT_MANAGED", core.requestTarget(channel, "unregistered-name").await().reasonCode)
+        assertEquals("SERVER_NOT_MANAGED", channel.request(core, "unregistered-name").await().reasonCode)
         held.complete(AdmissionResult.Allowed("fixture-old", clock.now.plusSeconds(10), 0))
         assertEquals("STALE", old.await().disposition)
         assertTrue(channel.transfers.isEmpty())
@@ -488,23 +484,23 @@ class LoginCoordinatorTest {
     @Test fun `later offline target rechecks current access without another browser confirmation`() {
         offline(); val core = core(); val channel = channel(); establish(core, channel)
         core.presentWaiting(channel).await(); core.refreshConfirmation(channel).await()
-        core.requestTarget(channel, "game-a").await()
-        assertEquals("CONNECTED", core.requestTarget(channel, "game-b").await().disposition)
+        channel.request(core, "game-a").await()
+        assertEquals("CONNECTED", channel.request(core, "game-b").await().disposition)
         assertEquals(1, waiting.links.size)
         admissionAction = { ready(AdmissionResult.Denied("WHITELIST_REQUIRED")) }
-        assertEquals("WHITELIST_REQUIRED", core.requestTarget(channel, "game-a").await().reasonCode)
+        assertEquals("WHITELIST_REQUIRED", channel.request(core, "game-a").await().reasonCode)
         assertEquals(3, admissionRequests.size)
         assertEquals(listOf("game-a", "game-b"), channel.transfers)
     }
 
-    @Test fun `return to waiting after gameplay actually reacquires waiting adapter instead of trusting old entry`() {
+    @Test fun `denial after leaving gameplay never starts or repeats waiting or transfer`() {
         offline(); val core = core(); val channel = channel(); establish(core, channel)
         core.presentWaiting(channel).await(); core.refreshConfirmation(channel).await()
-        core.requestTarget(channel, "game-a").await()
+        channel.request(core, "game-a").await()
         channel.backend = null
         admissionAction = { ready(AdmissionResult.Denied("WHITELIST_REQUIRED")) }
-        assertEquals("DENIED", core.requestTarget(channel, "game-b").await().disposition)
-        assertEquals(2, waiting.entered.size)
+        assertEquals("DENIED", channel.request(core, "game-b").await().disposition)
+        assertEquals(1, waiting.entered.size)
         assertEquals(1, waiting.links.size)
         assertEquals(listOf("game-a"), channel.transfers)
     }
@@ -575,7 +571,7 @@ class LoginCoordinatorTest {
             1, RemoteConnectionState.IDENTITY_CONFIRMED)) }
         assertThrows(Exception::class.java) { core.refreshConfirmation(channel).await() }
         assertEquals(LoginPhase.WAITING_CONFIRMATION, core.snapshot(channel).await().phase)
-        assertEquals("IDENTITY_CONFIRMATION_REQUIRED", core.requestTarget(channel, "game-a").await().reasonCode)
+        assertEquals("IDENTITY_CONFIRMATION_REQUIRED", channel.request(core, "game-a").await().reasonCode)
     }
 
     @Test fun `duplicate final profile returns current confirmed view without registering twice`() {
@@ -591,7 +587,7 @@ class LoginCoordinatorTest {
     @Test fun `native adapter cannot report a successful move without claiming the exact permit`() {
         val core = core(); val channel = channel(); establish(core, channel)
         channel.transferAction = { key, _ -> channel.backend = key; ready(true) }
-        val result = core.requestTarget(channel, "game-a").await()
+        val result = channel.request(core, "game-a").await()
         assertEquals("DENIED", result.disposition)
         assertEquals("TRANSFER_ADAPTER_VIOLATION", result.reasonCode)
         assertFalse(channel.active)
@@ -602,7 +598,7 @@ class LoginCoordinatorTest {
     @Test fun `observed native redirect cannot substitute a different target after permit claim`() {
         val core = core(); val channel = channel(); establish(core, channel)
         channel.transferAction = { key, permit -> assertTrue(permit.claim(key)); channel.backend = "game-b"; ready(true) }
-        assertEquals("TRANSFER_ADAPTER_VIOLATION", core.requestTarget(channel, "game-a").await().reasonCode)
+        assertEquals("TRANSFER_ADAPTER_VIOLATION", channel.request(core, "game-a").await().reasonCode)
         assertFalse(channel.active)
         waitUntil { backend.endRequests.size == 1 }
         assertEquals(1, backend.endRequests.size)
@@ -613,14 +609,14 @@ class LoginCoordinatorTest {
         channel.disconnectFailure = true
         assertThrows(Exception::class.java) { core.close(channel).await() }
         assertEquals(1, backend.endRequests.size)
-        assertEquals("CONNECTION_ENDED", core.requestTarget(channel, "game-a").await().reasonCode)
+        assertEquals("CONNECTION_ENDED", channel.request(core, "game-a").await().reasonCode)
         assertEquals(EndStatus.END_ACKNOWLEDGED, endObservations.last().status)
     }
 
     @Test fun `exact accepted native replay after attempt expiry does not kick established gameplay or create new receipt`() {
         val core = core(); val channel = channel(); val input = hello()
         establish(core, channel)
-        core.requestTarget(channel, "game-a").await()
+        channel.request(core, "game-a").await()
         val original = backend.outcomes.single().identity
         clock.now = clock.now.plusSeconds(61)
         core.recordNativeIdentity(channel, original).await()
@@ -647,7 +643,7 @@ class LoginCoordinatorTest {
         assertThrows(Exception::class.java) { pending.await() }
         assertFalse(channel.active)
         release.countDown()
-        assertEquals("CONNECTION_ENDED", core.requestTarget(channel, "game-a").await().reasonCode)
+        assertEquals("CONNECTION_ENDED", channel.request(core, "game-a").await().reasonCode)
         assertTrue(channel.transfers.isEmpty())
     }
 
@@ -695,7 +691,7 @@ class LoginCoordinatorTest {
         val core = core(timeout = Duration.ofMillis(60), transferTimeout = Duration.ofSeconds(1)); val channel = channel(); establish(core, channel)
         val started = CountDownLatch(1); val arrival = CompletableFuture<Boolean>()
         channel.transferAction = { key, permit -> assertTrue(permit.claim(key)); started.countDown(); arrival }
-        val result = core.requestTarget(channel, "game-a")
+        val result = channel.request(core, "game-a")
         assertTrue(started.await(2, TimeUnit.SECONDS)); Thread.sleep(100); assertFalse(result.toCompletableFuture().isDone)
         CompletableFuture.runAsync({ channel.backend = "game-a"; arrival.complete(true) }, channel.owner).get(2, TimeUnit.SECONDS)
         assertEquals("CONNECTED", result.await().disposition); assertTrue(channel.active)
@@ -705,17 +701,17 @@ class LoginCoordinatorTest {
         val core = core(transferTimeout = Duration.ofMillis(60)); val channel = channel(); establish(core, channel)
         val arrival = CompletableFuture<Boolean>()
         channel.transferAction = { key, permit -> assertTrue(permit.claim(key)); arrival }
-        assertEquals("TRANSFER_COMMIT_UNCONFIRMED", core.requestTarget(channel, "game-a").await().reasonCode)
+        assertEquals("TRANSFER_COMMIT_UNCONFIRMED", channel.request(core, "game-a").await().reasonCode)
         assertFalse(channel.active); assertEquals(listOf("TRANSFER_COMMIT_UNCONFIRMED"), channel.disconnects)
         assertTrue(waiting.entered.isEmpty()); arrival.complete(true)
-        assertEquals("CONNECTION_ENDED", core.requestTarget(channel, "game-b").await().reasonCode)
+        assertEquals("CONNECTION_ENDED", channel.request(core, "game-b").await().reasonCode)
     }
 
     @Test fun `unclaimed native transfer timeout revokes permit so a late callback cannot start a transfer`() {
         val core = core(transferTimeout = Duration.ofMillis(60)); val channel = channel(); establish(core, channel)
         val held = CompletableFuture<Boolean>(); val permit = AtomicReference<TransferPermit>()
         channel.transferAction = { _, value -> permit.set(value); held }
-        assertEquals("TRANSFER_COMMIT_UNCONFIRMED", core.requestTarget(channel, "game-a").await().reasonCode)
+        assertEquals("TRANSFER_COMMIT_UNCONFIRMED", channel.request(core, "game-a").await().reasonCode)
         assertTrue(channel.active)
         val claimed = CompletableFuture.supplyAsync({ permit.get().claim("game-a") }, channel.owner).get(2, TimeUnit.SECONDS)
         assertFalse(claimed); held.complete(false)
@@ -728,20 +724,20 @@ class LoginCoordinatorTest {
     @Test fun `durable floor blocks a held old ALLOW and remains after fresh regrant and duplicate command`() {
         val core = core(); val channel = channel(); val view = establish(core, channel)
         val held = CompletableFuture<AdmissionResult>(); admissionAction = { held }
-        val pending = core.requestTarget(channel, "game-a"); waitUntil { admissionRequests.size == 1 }
+        val pending = channel.request(core, "game-a"); waitUntil { admissionRequests.size == 1 }
         val command = command(view, version = 3); assertEquals("FENCED", core.execute(command).await().outcome)
         assertEquals("FENCED", core.execute(command(view, version = 1)).await().outcome)
         held.complete(AdmissionResult.Allowed("old-decision", clock.now.plusSeconds(10), 0))
         assertEquals("EXECUTION_FENCED", pending.await().reasonCode); assertTrue(channel.transfers.isEmpty()); assertTrue(channel.active)
         admissionAction = { ready(AdmissionResult.Allowed("fresh-decision", clock.now.plusSeconds(10), 3)) }
-        assertEquals("CONNECTED", core.requestTarget(channel, "game-a").await().disposition)
+        assertEquals("CONNECTED", channel.request(core, "game-a").await().disposition)
         assertEquals("FENCED", core.execute(command).await().outcome); assertTrue(channel.active)
         admissionAction = { ready(AdmissionResult.Allowed("obsolete-decision", clock.now.plusSeconds(10), 2)) }
-        assertEquals("EXECUTION_FENCED", core.requestTarget(channel, "game-a").await().reasonCode); assertEquals(listOf("game-a"), channel.transfers)
+        assertEquals("EXECUTION_FENCED", channel.request(core, "game-a").await().reasonCode); assertEquals(listOf("game-a"), channel.transfers)
     }
     @Test fun `durable floor revokes an unclaimed native permit before FENCED acknowledgment`() {
         val core = core(); val channel = channel(); val view = establish(core, channel); val permit = AtomicReference<TransferPermit>(); val native = CompletableFuture<Boolean>()
-        channel.transferAction = { _, value -> permit.set(value); native }; val pending = core.requestTarget(channel, "game-a"); waitUntil { permit.get() != null }
+        channel.transferAction = { _, value -> permit.set(value); native }; val pending = channel.request(core, "game-a"); waitUntil { permit.get() != null }
         assertEquals("FENCED", core.execute(command(view)).await().outcome)
         assertFalse(CompletableFuture.supplyAsync({ permit.get().claim("game-a") }, channel.owner).get())
         native.complete(false); pending.await(); assertTrue(channel.active); assertTrue(channel.transfers.isEmpty())
@@ -752,7 +748,7 @@ class LoginCoordinatorTest {
         admissionAction = { ready(AdmissionResult.Allowed("endpoint-decision", clock.now.plusSeconds(10), 0, "managed-a", { current.get() })) }
         val permit = AtomicReference<TransferPermit>();val native = CompletableFuture<Boolean>()
         channel.transferAction = { _, value -> permit.set(value);native }
-        val pending = core.requestTarget(channel, "game-a");waitUntil { permit.get() != null }
+        val pending = channel.request(core, "game-a");waitUntil { permit.get() != null }
         current.set(false)
         assertFalse(CompletableFuture.supplyAsync({ permit.get().claim("game-a") }, channel.owner).get())
         native.complete(false);pending.await();assertTrue(channel.transfers.isEmpty());assertTrue(channel.active)
@@ -760,17 +756,17 @@ class LoginCoordinatorTest {
     @Test fun `held discovered B reduction preserves independently established A and fences the late reply`() {
         val core = core(); val channel = channel();val view = establish(core, channel);core.discoverTargets(setOf("game-a", "game-b"))
         admissionAction = { request -> request.resolvedTarget("managed-a").thenApply { AdmissionResult.Allowed("a", clock.now.plusSeconds(10), 0, "managed-a") } }
-        assertEquals("CONNECTED", core.requestTarget(channel, "game-a").await().disposition)
+        assertEquals("CONNECTED", channel.request(core, "game-a").await().disposition)
         val held = CompletableFuture<AdmissionResult>();val resolved = CompletableFuture<Unit>()
         admissionAction = { request -> request.resolvedTarget("managed-b").thenCompose { resolved.complete(Unit);held } }
-        val pending = core.requestTarget(channel, "game-b");resolved.await()
+        val pending = channel.request(core, "game-b");resolved.await()
         val receipt = core.execute(command(view, "managed-b")).await()
         assertEquals("FENCED", receipt.outcome);assertEquals("managed-a", receipt.activeTargetServerId);assertTrue(channel.active)
         held.complete(AdmissionResult.Allowed("old-b", clock.now.plusSeconds(10), 0, "managed-b"))
         assertEquals("EXECUTION_FENCED", pending.await().reasonCode);assertEquals(listOf("game-a"), channel.transfers);assertTrue(channel.active)
     }
     @Test fun `active reduction requires actual physical close future and cannot acknowledge a queued disconnect`() {
-        val core = core(); val channel = channel(); val view = establish(core, channel); core.requestTarget(channel, "game-a").await(); channel.automaticCloseSignal = false
+        val core = core(); val channel = channel(); val view = establish(core, channel); channel.request(core, "game-a").await(); channel.automaticCloseSignal = false
         val receipt = core.execute(command(view)); channel.barrier(); assertFalse(channel.active); assertFalse(receipt.toCompletableFuture().isDone)
         channel.closeSignal.complete(Unit); assertEquals("PHYSICAL_CLOSED", receipt.await().outcome)
         assertThrows(Exception::class.java) { core.execute(command(view)).await() }
@@ -778,11 +774,11 @@ class LoginCoordinatorTest {
     @Test fun `claimed superseded old transfer is settled by closing even while another healthy target is active`() {
         val core = core(); val channel = channel(); val view = establish(core, channel); val claimed = CountDownLatch(1); val old = CompletableFuture<Boolean>()
         channel.transferAction = { key, permit -> assertTrue(permit.claim(key)); if (key == "game-b") { claimed.countDown(); old } else { channel.backend = key; ready(true) } }
-        val first = core.requestTarget(channel, "game-b"); assertTrue(claimed.await(2, TimeUnit.SECONDS)); assertEquals("CONNECTED", core.requestTarget(channel, "game-a").await().disposition)
+        val first = channel.request(core, "game-b"); assertTrue(claimed.await(2, TimeUnit.SECONDS)); assertEquals("CONNECTED", channel.request(core, "game-a").await().disposition)
         assertEquals("PHYSICAL_CLOSED", core.execute(command(view, "managed-b")).await().outcome); old.complete(true); first.await(); assertFalse(channel.active)
     }
     @Test fun `unrelated target fence preserves independently known active target and exact other owner`() {
-        val core = core(); val channel = channel(); val view = establish(core, channel); core.requestTarget(channel, "game-a").await()
+        val core = core(); val channel = channel(); val view = establish(core, channel); channel.request(core, "game-a").await()
         val other = channel(); establish(core, other)
         val receipt = core.execute(command(view, "managed-b")).await(); assertEquals("FENCED", receipt.outcome); assertEquals("managed-a", receipt.activeTargetServerId); assertEquals(0L, receipt.activeExecutionVersion)
         assertTrue(channel.active); assertTrue(other.active)
@@ -809,7 +805,7 @@ class LoginCoordinatorTest {
         fun arrivedCommand(): Pair<Channel, String> {
             val owner = channel()
             establish(core, owner)
-            assertEquals("CONNECTED", core.requestTarget(owner, "game-a").await().disposition)
+            assertEquals("CONNECTED", owner.request(core, "game-a").await().disposition)
             val admission = admissionRequests.last()
             return owner to """{"operationId":"${UUID.randomUUID()}","connectionId":"${admission.connectionId}","nativeHandle":"${owner.nativeHandle}","serverId":"$serverId","transferId":"${admission.transferId}","transferSequence":"${admission.transferSequence}","executionVersion":"0","authorizeUntil":"${clock.now.plusSeconds(10)}"}"""
         }

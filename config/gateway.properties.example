@@ -1,5 +1,5 @@
 # Install as plugins/lasvcplugin/gateway.properties after replacing every placeholder.
-# This selects the exact P/Limbo distribution,not stock Velocity compatibility.
+# This selects the exact native cutover candidate, not stock Velocity compatibility.
 # Provision journal-directory with protected local ownership/permissions first.
 # The Bearer value belongs only in the named environment variable,never in this file.
 # Scoped END defaults off. For a configured development pair, run LASLOG's
@@ -7,14 +7,19 @@
 # An explicit LASLOG_SCOPED_END_ENABLED=false disables the plugin lane.
 # Source address reporting is separate and opt-in; do not guess proxy provenance.
 format=1
-provider=velocity-p-snapshot16
+provider=velocity-native-cutover-snapshot16
+# Only use direct if Velocity receives the original Minecraft handshake and Login Start.
+# Do not put a Minecraft proxy or translator in front of it, or enable HAProxy PROXY protocol.
+login-ingress=direct
 backend-uri=https://<laslog-host>/api/v1/gateway/
 confirmation-origin=https://<laslog-browser-host>
 allow-loopback-http=false
 credential-environment=LASLOG_GATEWAY_CREDENTIAL
-# Targets are discovered from Velocity and bound to business servers in LASLOG.
-initial-target=<velocity-server-key>
-auto-enter=<true-or-false>
+# Gameplay targets are discovered from Velocity and explicitly bound in LASLOG.
+# Optional dedicated restricted backend. Omit for Limbo; an invalid value never falls back.
+# waiting-server=<exact-velocity-server-name>
+# Optional plain chat text with exactly one {{clickable label}} for the browser confirmation link.
+# confirmation-message=请登录 LASLOG {{验证当前连接}}
 http-timeout=<ISO-8601-duration>
 service-timeout=<ISO-8601-duration-at-least-http-timeout>
 transfer-timeout=<ISO-8601-duration>

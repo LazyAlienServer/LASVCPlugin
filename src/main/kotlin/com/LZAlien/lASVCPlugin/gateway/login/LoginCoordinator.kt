@@ -26,7 +26,7 @@ class LoginCoordinator(
     private val ends: EndObserver,
 ) {
     @Volatile private var targets = gameplayTargets.toMap()
-    fun discoverTargets(names: Set<String>) { targets = names.associateWith { it } }
+    fun discoverTargets(names: Set<String>) { targets = names.filterNot { it == waiting.environment.targetKey }.associateWith { it } }
     private val lock = Any()
     private val sessions = mutableMapOf<UUID, Session>()
     private val channels = IdentityHashMap<LoginChannel, UUID>()
@@ -67,12 +67,12 @@ class LoginCoordinator(
         var activeArrivalSequence: Long? = null
         val resolvedTargets = mutableMapOf<String, String>()
     }
-    private data class NativeTransfer(val key: String, val version: Long, val permit: TransferPermit, val businessTarget: String)
+    private data class NativeTransfer(val version: Long, val permit: TransferPermit, val businessTarget: String)
 
     init {
         require(targets.keys.all { it.isNotBlank() } && targets.values.all(::opaque))
         require(targets.values.toSet().size == targets.size)
-        require(waiting.environment.paperTargetKey !in targets.keys)
+        require(waiting.environment.targetKey !in targets.keys)
         require(validOrigin(confirmationOrigin))
     }
 
@@ -185,7 +185,7 @@ class LoginCoordinator(
         }
     }
 
-    /** Called after native formal registration; avoids waiting for a Paper connection inside LoginEvent. */
+    /** Called only after native formal registration; the adapter supplies actual waiting arrival. */
     fun presentWaiting(channel: LoginChannel): CompletionStage<LoginView> {
         val context = find(channel) ?: return failed("CONNECTION_ENDED")
         return run(context, fatal = true) {
@@ -251,11 +251,12 @@ class LoginCoordinator(
     fun refreshConfirmation(channel: LoginChannel): CompletionStage<LoginView> {
         val context = find(channel) ?: return failed("CONNECTION_ENDED")
         return run(context, fatal = false) {
-            val registered = context.registered ?: reject("CONNECTION_NOT_REGISTERED")
             if (context.phase == LoginPhase.WAITING_CONFIRMATION) requireWaiting(context)
+            val registered = context.registered ?: reject("CONNECTION_NOT_REGISTERED")
             val request = ConnectionRead(UUID.randomUUID(), registered.connectionId)
             service(context, action = { backend.readConnection(request) }).thenApplyAsync({ state ->
                 active(context)
+                if (context.phase == LoginPhase.WAITING_CONFIRMATION) requireWaiting(context)
                 if (state.operationId != request.operationId || state.connectionId != registered.connectionId
                     || state.nativeHandle != channel.nativeHandle || state.stateVersion < 0) reject("CONNECTION_REFERENCE_MISMATCH")
                 if (state.stateVersion < context.stateVersion) return@thenApplyAsync view(context)
@@ -283,7 +284,7 @@ class LoginCoordinator(
         }
     }
 
-    fun requestTarget(channel: LoginChannel, targetKey: String): CompletionStage<TransferResult> {
+    fun admitTarget(channel: LoginChannel, targetKey: String, attempt: NativeTransferAttempt): CompletionStage<TransferResult> {
         val context = find(channel) ?: return done(TransferResult("DENIED", "CONNECTION_ENDED"))
         return run(context, fatal = false) {
             context.transferSequence = Math.incrementExact(context.transferSequence)
@@ -306,8 +307,8 @@ class LoginCoordinator(
                 active(context)
                 if (!latest(context, sequence, fence)) return@thenComposeAsync done(TransferResult("STALE"))
                 when (decision) {
-                    is AdmissionResult.Denied -> blocked(context, "DENIED", decision.reasonCode)
-                    is AdmissionResult.Unavailable -> blocked(context, "UNAVAILABLE", decision.reasonCode)
+                    is AdmissionResult.Denied -> done(TransferResult("DENIED", decision.reasonCode))
+                    is AdmissionResult.Unavailable -> done(TransferResult("UNAVAILABLE", decision.reasonCode))
                     is AdmissionResult.Allowed -> {
                         val businessTarget = decision.resolvedServerId ?: targetId
                         context.resolvedTargets[targetKey] = businessTarget
@@ -318,14 +319,14 @@ class LoginCoordinator(
                         if (decision.decisionId == null || !opaque(decision.decisionId)) reject("INVALID_ADMISSION")
                         liveUntil(expiry, "ADMISSION_EXPIRED")
                         val permit = TransferPermit(targetKey) {
-                            channel.isOwnerThread() && valid(context) && latest(context, sequence, fence)
-                                && context.phase == LoginPhase.IDENTITY_CONFIRMED && clock.instant().isBefore(expiry)
+                            channel.isOwnerThread() && valid(context) && channel.isRegistered() && latest(context, sequence, fence)
+                                && targetKey in targets && context.phase == LoginPhase.IDENTITY_CONFIRMED && clock.instant().isBefore(expiry)
                                 && executionVersion >= (context.targetFloors[businessTarget] ?: 0L) && decision.stillCurrent()
                         }
                         val previousBackend = channel.currentBackend()
-                        val work = NativeTransfer(targetKey, executionVersion, permit, businessTarget)
+                        val work = NativeTransfer(executionVersion, permit, businessTarget)
                         context.nativeTransfers.add(work)
-                        val native = try { channel.transfer(targetKey, permit) } catch (failure: Exception) { context.nativeTransfers.remove(work); throw failure }
+                        val native = try { attempt.authorize(permit) } catch (failure: Exception) { context.nativeTransfers.remove(work); throw failure }
                         bounded(context, native, timeout = limits.transferTimeout).handleAsync({ arrived, failure ->
                             context.nativeTransfers.remove(work)
                             if (failure != null) {
@@ -365,7 +366,7 @@ class LoginCoordinator(
             workflow.handleAsync({ result, failure ->
                 if (failure == null) done(result)
                 else if (!valid(context) || !latest(context, sequence, fence)) done(TransferResult("STALE"))
-                else blocked(context, "UNCONFIRMED", code(failure))
+                else done(TransferResult("UNCONFIRMED", code(failure)))
             }, channel.owner).thenCompose { it }
         }
     }
@@ -479,22 +480,15 @@ class LoginCoordinator(
         return result
     }
 
-    private fun blocked(context: Session, disposition: String, reason: String): CompletionStage<TransferResult> {
-        val entry = if (context.channel.currentBackend() in targets.keys) done(Unit) else enterWaiting(context)
-        return entry.thenComposeAsync({
-            active(context)
-            bounded(context, waiting.status(context.channel, reason))
-        }, context.channel.owner).thenApply { TransferResult(disposition, reason) }
-    }
-
     private fun enterWaiting(context: Session): CompletionStage<Unit> {
         active(context)
         if (!context.channel.isRegistered()) reject("NATIVE_LOGIN_NOT_REGISTERED")
         if (context.waitingEntered) return done(Unit)
         context.waitingEntry?.let { return it }
         if (context.waitingDeadline == null) context.waitingDeadline = clock.instant().plus(limits.maximumWaiting)
-        val result = bounded(context, waiting.enter(context.channel)).thenApplyAsync({
+        val result = bounded(context, waiting.enter(context.channel), timeout = limits.maximumWaiting).thenApplyAsync({
             active(context)
+            if (!clock.instant().isBefore(context.waitingDeadline)) reject("WAITING_EXPIRED")
             context.waitingEntered = true
             Unit
         }, context.channel.owner)
@@ -506,6 +500,7 @@ class LoginCoordinator(
         active(context)
         if (context.phase != LoginPhase.WAITING_CONFIRMATION) reject("CONFIRMATION_NOT_PENDING")
         val deadline = context.waitingDeadline ?: reject("WAITING_NOT_ENTERED")
+        if (!context.waitingEntered) reject("WAITING_NOT_ENTERED")
         if (!clock.instant().isBefore(deadline)) {
             terminate(context, "WAITING_EXPIRED")
             reject("WAITING_EXPIRED")

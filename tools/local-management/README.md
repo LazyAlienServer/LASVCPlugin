@@ -9,20 +9,18 @@ This operator-facing Windows environment connects the normal LASVCPlugin entry t
 | Real SSO,started by its owner | `http://127.0.0.1:9000` |
 | LASLOG HTTPS | `https://127.0.0.1:3443` |
 | LASLOG BFF | `http://127.0.0.1:8090` |
-| Velocity entry | `127.0.0.1:25565`,native1.18.2/protocol758 only |
+| Velocity entry | `127.0.0.1:25565`; the status smoke uses protocol 758 only as a fixture |
 | `test-a` | Paper A,loopback25566 |
 | `test-b` | Paper B,loopback25567 |
 
-The proxy uses the exact reviewed P artifact,original LimboAPI and `LASVCPlugin-native-p-all.jar`;ordinary/probe JARs are not mixed. Paper26.2-92 uses pinned ViaVersion/ViaBackwards for the verified old-client path. Both backends require modern forwarding with a freshly generated matching secret and bind only loopback. Physical server processes are available without business registration;LASLOG endpoints still require explicit business binding and player qualification.
-
-2026-11-04 connected state:the operator registered `Main_LAS`,installed its credential into current-user DPAPI,and the proxy is now running with both discovered `test-a`/`test-b` endpoints. Actual1.18.2 waiting/challenge/end smoke check passes. Endpoints remain unbound and business servers must be created through the website before gameplay management acceptance. Details and current network requirements are in the paired LASLOG guide.
+新建管理测试配置只使用固定原生选服候选、原始 LimboAPI 和 `LASVCPlugin-native-cutover-all.jar`。候选通过 Velocity 首选路由和 `/server` 看最终目标，LAS LOG 仍须绑定端点／判定玩家资格。Paper26.2-92 与 Via 制品不变。已有旧运行目录不会被重置或替换；切换实际环境需另行安排。
 
 ## Prepare and start
 
 From `LASVCPlugin/`,with an externally supplied Java25 executable:
 
 ```powershell
-python tools/local-management/environment.py prepare --java "<jdk25>\bin\java.exe"
+python tools/local-management/environment.py prepare --java "<jdk25>\bin\java.exe" --plugin-sha256 "<reviewed-native-cutover-plugin-sha256>"
 python tools/local-management/environment.py start
 python tools/local-management/environment.py status
 python tools/local-management/environment.py probe

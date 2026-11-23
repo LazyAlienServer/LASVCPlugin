@@ -10,7 +10,7 @@ client.on('position', value => { client.write('teleport_confirm', { teleportId: 
 client.on('login', () => { facts.joined = true; });
 client.on('chat', packet => {
   const raw = typeof packet.message === 'string' ? packet.message : JSON.stringify(packet.message);
-  if (raw.includes('W09-C identity confirmed') || raw.includes('LASLOG identity confirmed')) facts.confirmed = true;
+  if (raw.includes('已确认本次连接')) facts.confirmed = true;
   if (raw.includes('W08_PAPER_READY')) facts.paperReady = true;
   if (raw.includes('minecraft-confirm#token=')) {
     function visit(value) {

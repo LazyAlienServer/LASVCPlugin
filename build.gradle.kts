@@ -45,8 +45,8 @@ val nativeProviderP = sourceSets.create("nativeProviderP") {
 }
 val verifyNativeProviderInputs = tasks.register("verifyNativeProviderInputs") {
     doLast {
-        check(nativeProxy.isPresent) { "Supply -PlasNativeProxyJar=<reviewed-P-proxy.jar>" }
-        for ((path, expected) in listOf(file(nativeProxy.get()) to "23f613dbb4264197763d3c06590f4bee2a966eddaa72f3d6ed6841f884ac45c0",
+        check(nativeProxy.isPresent) { "Supply -PlasNativeProxyJar=<reviewed-native-cutover-proxy.jar>" }
+        for ((path, expected) in listOf(file(nativeProxy.get()) to "07240726db4cd6bc4b84b8588fda9aa437e5bf7c2bf38f0f7c2d3dbbfd58208e",
             file("ref/limboapi-1.1.27-SNAPSHOT.jar") to "1011bd362a6e9c3de5e6a2d7f8e59065f2c6ee7c99d09318f8dd713e89e01a18")) {
             check(path.isFile && HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(path.readBytes())) == expected) { "Native provider input mismatch" }
         }
@@ -55,9 +55,9 @@ val verifyNativeProviderInputs = tasks.register("verifyNativeProviderInputs") {
 tasks.named(nativeProviderP.compileJavaTaskName) { dependsOn(verifyNativeProviderInputs, tasks.named("classes")) }
 tasks.register<com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar>("nativeProviderPJar") {
     group = "build"
-    description = "Build configurable LASLOG entry for the exact reviewed experimental P/Limbo provider"
+    description = "Build configurable LASLOG entry for the native cutover candidate"
     dependsOn(verifyNativeProviderInputs)
-    archiveClassifier.set("native-p-all")
+    archiveClassifier.set("native-cutover-all")
     from(sourceSets.main.get().output, nativeProviderP.output)
     configurations = listOf(project.configurations.runtimeClasspath.get())
     relocate("com.google.gson", "com.LZAlien.lASVCPlugin.libs.gson")

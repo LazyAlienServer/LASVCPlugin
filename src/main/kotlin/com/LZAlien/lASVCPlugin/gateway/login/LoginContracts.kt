@@ -75,21 +75,19 @@ interface LoginChannel {
     fun isActive(): Boolean
     fun isRegistered(): Boolean
     fun currentBackend(): String?
-    fun transfer(targetKey: String, permit: TransferPermit): CompletionStage<Boolean>
     fun disconnect(reason: String)
     /** Completes only from this physical channel's close future,not from a queued disconnect. */
     fun physicalClosed(): CompletionStage<Unit>
 }
 
-enum class WaitingKind { PAPER, LIMBO }
-data class WaitingEnvironment(val kind: WaitingKind, val paperTargetKey: String? = null) {
-    init { require((kind == WaitingKind.PAPER) == !paperTargetKey.isNullOrBlank()) }
+enum class WaitingKind { EXTERNAL, LIMBO }
+data class WaitingEnvironment(val kind: WaitingKind, val targetKey: String? = null) {
+    init { require((kind == WaitingKind.EXTERNAL) == !targetKey.isNullOrBlank()) }
 }
 interface LoginWaiting {
     val environment: WaitingEnvironment
     fun enter(channel: LoginChannel): CompletionStage<Unit>
     fun present(channel: LoginChannel, link: ConfirmationLink): CompletionStage<Unit>
-    fun status(channel: LoginChannel, reasonCode: String): CompletionStage<Unit>
 }
 
 data class LoginLimits(val serviceTimeout: Duration, val maximumWaiting: Duration, val maximumConnections: Int,
@@ -105,6 +103,11 @@ data class LoginView(val nativeHandle: UUID, val phase: LoginPhase, val attemptI
                      val confirmation: ConfirmationRequirement?, val stateVersion: Long?, val challengeId: String?,
                      val challengeExpiresAt: Instant?, val challengeNeedsReplacement: Boolean, val activeTargetKey: String?)
 data class TransferResult(val disposition: String, val reasonCode: String? = null)
+
+/** Attach the one-shot permit to an already-requested native transfer and observe its settlement. */
+fun interface NativeTransferAttempt {
+    fun authorize(permit: TransferPermit): CompletionStage<Boolean>
+}
 
 /** Single use, exact-target and current-context guard; this does not solve unobserved remote revocation races. */
 class TransferPermit internal constructor(private val expectedTarget: String, private val valid: () -> Boolean) {

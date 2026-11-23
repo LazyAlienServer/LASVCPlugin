@@ -7,6 +7,7 @@ import com.LZAlien.lASVCPlugin.w08login.NativeLoginAdapter;
 import com.google.gson.Gson;
 import com.google.inject.Inject;
 import com.velocitypowered.api.event.*;
+import com.velocitypowered.api.event.connection.PostLoginEvent;
 import com.velocitypowered.api.event.connection.PreLoginEvent;
 import com.velocitypowered.api.event.player.GameProfileRequestEvent;
 import com.velocitypowered.api.event.player.ServerConnectedEvent;
@@ -30,6 +31,7 @@ public final class RealLoginFlow {
     private GatewayHttpTransport transport;private LoginCoordinator core;private NativeLoginAdapter adapter;private Limbo waiting;
     private ConfirmationPoller poll;
     private GatewayHttpTransport executionTransport;private GatewayExecutionPoller execution;
+    private final Map<NativeLoginAdapter.Channel, CompletableFuture<Boolean>> arrivals = new ConcurrentHashMap<>();
     private DurableNativeClosureLifecycle durableClosures;private GatewayHttpTransport closureTransport;
     @Inject public RealLoginFlow(ProxyServer proxy,Logger logger) {
         if(!Boolean.getBoolean("las.w09.login.fixture"))throw new IllegalStateException("W09 isolated provider only");this.proxy=proxy;this.logger=logger;
@@ -93,8 +95,21 @@ public final class RealLoginFlow {
     @Subscribe public void tamper(GameProfileRequestEvent event) {
         if("tamper".equals(mode)){event.setGameProfile(event.getGameProfile().withId(UUID.fromString("01234567-89ab-cdef-0123-456789abcdef")));emit("PROFILE_TAMPERED",Map.of("handle",event.getConnection().w08NativeSnapshot().handle().toString()));}
     }
+    @Subscribe public void registered(PostLoginEvent event) {
+        var channel = adapter.find(event.getPlayer());
+        if (channel == null) return;
+        channel.getOwner().execute(() -> {
+            emit("POST_REGISTERED", Map.of("handle", channel.getNativeHandle().toString(), "registered", channel.isRegistered()));
+            core.presentWaiting(channel).whenComplete((view, failure) ->
+                emit("WAITING_READY", Map.of("handle", channel.getNativeHandle().toString(), "success", failure == null)));
+        });
+    }
     @Subscribe public void arrived(ServerConnectedEvent event){
         var channel=adapter.find(event.getPlayer());if(channel!=null)emit("BACKEND_ARRIVED",Map.of("handle",channel.getNativeHandle().toString(),"target",event.getServer().getServerInfo().getName(),"uuid",event.getPlayer().getUniqueId().toString()));
+        if (channel != null) channel.getOwner().execute(() -> {
+            var transfer = arrivals.remove(channel);
+            if (transfer != null) transfer.complete(event.getServer().getServerInfo().getName().equals("game"));
+        });
     }
     private final class Waiting implements LoginWaiting {
         @Override public WaitingEnvironment getEnvironment(){return new WaitingEnvironment(WaitingKind.LIMBO,null);}
@@ -102,18 +117,33 @@ public final class RealLoginFlow {
             if(!channel.isOwnerThread() || !channel.isRegistered())throw new IllegalStateException("Waiting outside owner/native registration");
             var done=new CompletableFuture<Unit>();
             waiting.spawnPlayer(((NativeLoginAdapter.Channel)channel).player(),new LimboSessionHandler(){
+                private LimboPlayer waitingPlayer;
                 @Override public void onSpawn(Limbo limbo,LimboPlayer player){
+                    waitingPlayer = player;
                     player.disableFalling();player.getProxyPlayer().sendMessage(Component.text("W09-B awaiting confirmation service"));
-                    ((NativeLoginAdapter.Channel)channel).waitingExit(player::disconnect);
+                    channel.physicalClosed().thenRun(() -> {
+                        var transfer = arrivals.remove(channel);
+                        if (transfer != null) transfer.complete(false);
+                    });
                     if(poll!=null && !poll.track(channel))throw new IllegalStateException("Confirmation tracking unavailable");
                     emit("WAITING_SPAWN",Map.of("handle",channel.getNativeHandle().toString(),"registered",channel.isRegistered(),"ownerThread",channel.isOwnerThread()));done.complete(Unit.INSTANCE);
                 }
                 @Override public void onChat(String message){
                     if(poll!=null && message.equals("/laslog-enter unknown")){
-                        channel.getOwner().execute(()->core.requestTarget(channel,"unknown").whenComplete((result,failure)->emit("UNKNOWN_TARGET_RESULT",Map.of("handle",channel.getNativeHandle().toString(),"reason",failure==null?result.getReasonCode():"UNAVAILABLE"))));return;
+                        channel.getOwner().execute(()->core.admitTarget(channel,"unknown",permit -> {
+                            throw new IllegalStateException("Unknown fixture target cannot receive a permit");
+                        }).whenComplete((result,failure)->emit("UNKNOWN_TARGET_RESULT",Map.of("handle",channel.getNativeHandle().toString(),"reason",failure==null?result.getReasonCode():"UNAVAILABLE"))));return;
                     }
                     if(poll!=null && message.equals("/laslog-enter game")){
-                        channel.getOwner().execute(()->core.requestTarget(channel,"game").whenComplete((result,failure)->emit("DIRECT_ADMISSION_RESULT",Map.of("handle",channel.getNativeHandle().toString(),"disposition",failure==null?result.getDisposition():"UNCONFIRMED","reason",failure==null && result.getReasonCode()!=null?result.getReasonCode():"UNAVAILABLE"))));return;
+                        var nativeChannel = (NativeLoginAdapter.Channel) channel;
+                        core.admitTarget(channel, "game", permit -> {
+                            var target = proxy.getServer("game").orElseThrow();
+                            if (!permit.claim("game")) return CompletableFuture.completedFuture(false);
+                            var transfer = new CompletableFuture<Boolean>();
+                            if (arrivals.putIfAbsent(nativeChannel, transfer) != null) throw new IllegalStateException("Fixture transfer pending");
+                            waitingPlayer.disconnect(target);
+                            return transfer;
+                        }).whenComplete((result,failure)->emit("DIRECT_ADMISSION_RESULT",Map.of("handle",channel.getNativeHandle().toString(),"disposition",failure==null?result.getDisposition():"UNCONFIRMED","reason",failure==null && result.getReasonCode()!=null?result.getReasonCode():"UNAVAILABLE")));return;
                     }
                     if(poll==null || !(message.equals("/laslog-link retry") || message.equals("/laslog-link replace")))return;
                     channel.getOwner().execute(()->(message.endsWith("replace")?core.replaceChallenge(channel):core.retryChallengeDelivery(channel)).whenComplete((view,failure)->{
@@ -128,7 +158,6 @@ public final class RealLoginFlow {
             ((NativeLoginAdapter.Channel)channel).player().sendMessage(Component.text("W09-C confirm current game connection").clickEvent(net.kyori.adventure.text.event.ClickEvent.openUrl(link.getUri().toString())));
             emit("CHALLENGE_LINK_PRESENTED",Map.of("handle",channel.getNativeHandle().toString(),"ownerThread",channel.isOwnerThread()));return CompletableFuture.completedFuture(Unit.INSTANCE);
         }
-        @Override public CompletionStage<Unit> status(LoginChannel channel,String reason){((NativeLoginAdapter.Channel)channel).player().sendMessage(Component.text(reason));return CompletableFuture.completedFuture(Unit.INSTANCE);}
     }
     @Subscribe public EventTask shutdown(ProxyShutdownEvent event) {
         if(poll!=null)poll.close();

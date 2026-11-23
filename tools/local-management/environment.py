@@ -17,12 +17,12 @@ import uuid
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 HOME = ROOT / 'runs/management-test'
-MARKER = 'laslog-local-management-v1'
+MARKER = 'laslog-local-management-native-cutover-v1'
 PORTS = {'proxy': 25565, 'paper-a': 25566, 'paper-b': 25567}
 PINS = {
-    'proxy': ('build/w08-probe/native-login-p/candidate-1792997103568892500/velocity-W08-P-SOURCE-THROWAWAY.jar', '23f613dbb4264197763d3c06590f4bee2a966eddaa72f3d6ed6841f884ac45c0'),
+    'proxy': ('build/w08-probe/native-cutover/velocity-LASVC-NATIVE-CUTOVER-CANDIDATE.jar', '07240726db4cd6bc4b84b8588fda9aa437e5bf7c2bf38f0f7c2d3dbbfd58208e'),
     'limbo': ('ref/limboapi-1.1.27-SNAPSHOT.jar', '1011bd362a6e9c3de5e6a2d7f8e59065f2c6ee7c99d09318f8dd713e89e01a18'),
-    'plugin': ('build/libs/LASVCPlugin-1.0-SNAPSHOT-native-p-all.jar', '8b6029b575030ffe32df82112f2e0d6786cc1aa5165a1a0b0d65c7d565303786'),
+    'plugin': ('build/libs/LASVCPlugin-1.0-SNAPSHOT-native-cutover-all.jar', None),
     'paper': ('build/w08-probe/paper-26.2-92.jar', '059d00bbce0fa1707739618b3276f5c80b9655dc0f964306fa799a9c7cb01cc2'),
     'via': ('ref/ViaVersion-5.11.1-SNAPSHOT.jar', 'c40e43397d83de8a715e5763556cad7377b9efd94a1b2ea8ffce0fb46de4e15a'),
     'backwards': ('ref/ViaBackwards-5.11.1-SNAPSHOT.jar', 'ad45b4cca1c246a489a9c38fe7cb39f9718af17149b3bfd0468051d9a2404951'),
@@ -56,13 +56,16 @@ def protect_directory(path):
         raise RuntimeError('Cannot protect local environment directory')
 
 
-def prepare(java):
+def prepare(java, plugin_sha):
     if os.name != 'nt':
         raise RuntimeError('This workstation deployment command requires Windows')
     version = subprocess.run([str(java), '-version'], capture_output=True, text=True, check=True).stderr
     if 'version "25' not in version:
         raise RuntimeError('Java25 is required')
-    for name, (relative, expected) in PINS.items():
+    if len(plugin_sha) != 64 or any(c not in '0123456789abcdef' for c in plugin_sha):
+        raise RuntimeError('Supply reviewed native cutover plugin SHA-256')
+    pins = {**PINS, 'plugin': (PINS['plugin'][0], plugin_sha)}
+    for name, (relative, expected) in pins.items():
         path = ROOT / relative
         if not path.is_file() or digest(path) != expected:
             raise RuntimeError(f'Pinned {name} artifact missing or changed')
@@ -77,20 +80,20 @@ def prepare(java):
         (HOME / name).mkdir()
     manifest = {'format': MARKER, 'java': str(java), 'ports': PORTS, 'credentialEnvironment': 'LASLOG_GATEWAY_CREDENTIAL',
                 'backend': 'http://127.0.0.1:8090/api/v1/gateway/', 'browser': 'https://127.0.0.1:3443',
-                'artifacts': {name: expected for name, (_, expected) in PINS.items()}}
+                'artifacts': {name: expected for name, (_, expected) in pins.items()}}
     # Marker is written before generated private data; rerunning never resets worlds, journal or credentials.
     write(HOME / 'environment.json', json.dumps(manifest, indent=2) + '\n')
     forwarding = secrets.token_hex(32)
     proxy = HOME / 'proxy'
-    shutil.copy2(ROOT / PINS['proxy'][0], proxy / 'velocity-p.jar')
-    for name, filename in [('limbo', 'limboapi-1.1.27-SNAPSHOT.jar'), ('plugin', 'LASVCPlugin-native-p-all.jar')]:
+    shutil.copy2(ROOT / PINS['proxy'][0], proxy / 'velocity-native-cutover.jar')
+    for name, filename in [('limbo', 'limboapi-1.1.27-SNAPSHOT.jar'), ('plugin', 'LASVCPlugin-native-cutover-all.jar')]:
         destination = proxy / 'plugins' / filename
         destination.parent.mkdir(exist_ok=True)
         shutil.copy2(ROOT / PINS[name][0], destination)
     write(proxy / 'forwarding.secret', forwarding + '\n')
     write(proxy / 'velocity.toml', '''config-version = "2.8"
 bind = "127.0.0.1:25565"
-motd = "LASLOG management test - Minecraft 1.18.2"
+motd = "LASLOG management test"
 show-max-players = 16
 online-mode = true
 force-key-authentication = false
@@ -115,13 +118,12 @@ log-player-connections = false
     journal.mkdir(parents=True)
     write(proxy / 'plugins/lasvcplugin/gateway.properties', '''# Loopback manual management testing only; all bounds explicitly chosen for this environment.
 format=1
-provider=velocity-p-snapshot16
+provider=velocity-native-cutover-snapshot16
+login-ingress=direct
 backend-uri=http://127.0.0.1:8090/api/v1/gateway/
 confirmation-origin=https://127.0.0.1:3443
 allow-loopback-http=true
 credential-environment=LASLOG_GATEWAY_CREDENTIAL
-initial-target=test-a
-auto-enter=false
 http-timeout=PT5S
 service-timeout=PT10S
 transfer-timeout=PT10S
@@ -350,11 +352,13 @@ def serve():
         environment = dict(os.environ)
         command = [config['java'], '-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8', '-Dstderr.encoding=UTF-8']
         if name == 'proxy':
-            if digest(folder / 'velocity-p.jar') != PINS['proxy'][1] or digest(folder / 'plugins/LASVCPlugin-native-p-all.jar') != PINS['plugin'][1] or digest(folder / 'plugins/limboapi-1.1.27-SNAPSHOT.jar') != PINS['limbo'][1]:
+            if (digest(folder / 'velocity-native-cutover.jar') != PINS['proxy'][1]
+                    or digest(folder / 'plugins/LASVCPlugin-native-cutover-all.jar') != config['artifacts']['plugin']
+                    or digest(folder / 'plugins/limboapi-1.1.27-SNAPSHOT.jar') != PINS['limbo'][1]):
                 raise RuntimeError('Installed proxy/plugin/Limbo artifact changed')
             environment['LASLOG_GATEWAY_CREDENTIAL'] = dpapi((HOME / 'gateway-credential.dpapi').read_bytes(), True).decode('ascii')
             command += ['-Dlas.w08.native=true', '-Dlas.w08.native.lifecycle=true', '-Dlas.w08.consumer.owner=lasvcplugin',
-                        '-Dlas.w08.delivery.timeoutMs=2000', '-Xms128m', '-Xmx512m', '-jar', 'velocity-p.jar']
+                        '-Dlas.w08.delivery.timeoutMs=2000', '-Xms128m', '-Xmx512m', '-jar', 'velocity-native-cutover.jar']
         else:
             if digest(folder / 'paper.jar') != PINS['paper'][1]:
                 raise RuntimeError('Installed Paper artifact changed')
@@ -456,13 +460,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='action', required=True)
     command = commands.add_parser('prepare'); command.add_argument('--java', type=pathlib.Path, required=True)
+    command.add_argument('--plugin-sha256', required=True)
     for action in ('start', 'serve', 'status', 'stop', 'credential', 'probe', 'self-check'):
         commands.add_parser(action)
     command = commands.add_parser('console'); command.add_argument('component', choices=tuple(PORTS)); command.add_argument('command')
     command = commands.add_parser('restart'); command.add_argument('component', choices=tuple(PORTS))
     args = parser.parse_args()
     if args.action == 'prepare':
-        prepare(args.java.resolve(strict=True))
+        prepare(args.java.resolve(strict=True), args.plugin_sha256)
     elif args.action == 'start':
         start()
     elif args.action == 'serve':

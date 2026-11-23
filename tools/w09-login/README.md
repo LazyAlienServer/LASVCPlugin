@@ -1,8 +1,10 @@
-# W09-B real native → main HTTP backend integration
+# 原生路由与 LAS LOG 的隔离验证
 
-## W09-J actual configured entry — 2026-10-30
+## 配置入口
 
-`run_real_transfer.py --matrix configured` loads the actual `lasvcplugin` entry from the separately built `-native-p-all.jar`,writes explicit disposable `plugins/lasvcplugin/gateway.properties`,pre-provisions its journal and uses `/laslog enter game`. No W09 fixture bootstrap flags or `RealLoginFlow` class are loaded. `verifyGatewayConfiguredEntry` runs manual/auto positive,denied,active reduction and backend unavailable:5/64 plus DB assertions pass. Plugin105,current expiry6/89,transfer18/184,recovery4/38 pass. [English](../../../LASLOG/docs/w09-configured-plugin-entry-contract.md)/[中文](../../../LASLOG/docs/zh-CN/w09-configured-plugin-entry-contract.md) owns configuration/distribution boundaries. Provider remains exact experimental P/Limbo758,not stock/modern/full production support.
+`run_real_transfer.py --matrix configured --mode positive` 运行实际 `-native-cutover-all.jar`、固定 Paper／Via 和 LAS LOG BFF／PG，使用每次运行新建的配置与 journal。`positive` 使用专用等候后端：浏览器确认之后仍等候，由 Velocity 原生 `/server game` 发起并检查最终目标。`limbo-initial-positive` 是单独的 Limbo 初始恢复用例，不用于刷新既有 Paper keepalive 故障的证据。其他用例检查拒绝、端点解绑与物理关闭。浏览器身份是明确隔离的 fixture，不使用真人 SSO。`verifyGatewayConfiguredEntry` 须从隔离的 LASLOG 后端调用并提供 `-PlaslogNativePluginRoot`、已锁定的公开 Paper 缓存清单和浏览器 worker；任何缺件先核验，不猜替代版本。
+
+下文为旧基线的历史验证，需用各自的已记录源码复现；不表示当前候选保留旧选服入口或保证旧脚本矩阵。
 
 ## W09-I scheduled online natural expiry — 2026-10-30
 

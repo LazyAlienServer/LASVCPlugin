@@ -27,7 +27,7 @@ MODES = ('first-binding', 'existing-owner', 'close-challenge', 'late-confirmed-r
 
 class Browser:
     def __init__(self, node):
-        worker = ROOT.parent / 'LASLOG/tools/gateway/browser-native-worker.mjs'
+        worker = pathlib.Path(os.environ['LASLOG_W09_BROWSER_WORKER']).resolve(strict=True)
         self.process = subprocess.Popen([str(node), str(worker)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding='utf-8')
         self.responses, self.errors = queue.Queue(maxsize=16), []
         def responses():

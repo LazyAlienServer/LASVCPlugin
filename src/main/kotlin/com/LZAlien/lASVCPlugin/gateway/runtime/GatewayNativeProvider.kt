@@ -16,5 +16,6 @@ interface GatewayPlatform : AutoCloseable {
     val waiting: LoginWaiting
     fun register(owner: Any, core: LoginCoordinator, lifecycle: NativeConnectionLifecycle, services: Executor,
                  confirmations: ConfirmationPoller)
+    fun confirmed(channel: LoginChannel)
     fun drainNativeEnds(): CompletionStage<Void>
 }

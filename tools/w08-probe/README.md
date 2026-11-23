@@ -1,5 +1,15 @@
 # W08 throwaway protocol evidence
 
+## 原生选服候选构建
+
+使用 JDK 25 和 [prepare_transfer_p1.py](prepare_transfer_p1.py)。`--source` 指向固定 W08-P 的派生源码（不是任意 Velocity checkout）；`--proxy` 指向已评审 P `23f613db…`，`--checker`、`--annotations` 指向原固定编译输入。脚本逐项核验 SHA-256，输出 `build/w08-probe/native-cutover/velocity-LASVC-NATIVE-CUTOVER-CANDIDATE.jar`、补丁及 `manifest.json`；不要替换原代理。候选包含的私有原生接口与早期探针不同。
+
+```powershell
+python tools/w08-probe/prepare_transfer_p1.py --java-home <jdk25> --source <reviewed-P-source> --proxy <reviewed-P-jar> --checker <checker-qual-3.53.0.jar> --annotations <annotations-26.0.2-1.jar>
+```
+
+下文为历史阶段的独立探针，不能用其合成认证判断候选是否具备真人认证或兼容性。
+
 ## W09-B: actual backend HTTP/PG integration
 
 The [real login flow guide](../w09-login/README.md) now runs main coordinator/main HTTP adapter/native physical-close end against actual LASLOG services/PostgreSQL,not an in-process Backend.10 modes/105 runtime assertions plus owning DB checks pass,including committed replies lost and same-name reconnect isolation. The P fixture below remains a separate15/210 regression;browser binding/pass/admission are still unimplemented. Ordinary main client tests now74;experimental bootstrap stays excluded.

@@ -17,6 +17,8 @@ import java.util.concurrent.atomic.AtomicReference
 class GatewayEndpointDiscovery(
     private val proxy: ProxyServer, private val base: URI, credential: GatewayServiceCredential,
     private val transport: GatewayHttpTransport, private val backend: TargetAdmission,
+    private val waitingServer: String? = null,
+    private val waitingAddress: java.net.InetSocketAddress? = null,
 ) : TargetAdmission, AutoCloseable {
     private data class Endpoint(val id: UUID, val name: String, val address: String, val port: Int, val present: Boolean, val revision: Long, val server: String?)
     private data class Inventory(val revision: Long, val endpoints: Map<String, Endpoint>)
@@ -28,7 +30,8 @@ class GatewayEndpointDiscovery(
     private val available = java.util.concurrent.atomic.AtomicBoolean()
     private val refreshLock = Any()
     private var flight: CompletableFuture<Inventory>? = null
-    fun names(): Set<String> = proxy.allServers.map { it.serverInfo.name }.toSet()
+    private fun gameplayServers() = proxy.allServers.filter { it.serverInfo.name != waitingServer && it.serverInfo.address != waitingAddress }
+    fun names(): Set<String> = gameplayServers().map { it.serverInfo.name }.toSet()
     fun start(core: LoginCoordinator, interval: Duration) {
         worker.scheduleWithFixedDelay({
             if (stopped.get() || !refreshing.compareAndSet(false, true)) return@scheduleWithFixedDelay
@@ -38,7 +41,7 @@ class GatewayEndpointDiscovery(
             } catch (_: Exception) { available.set(false); refreshing.set(false) }
         }, 0, interval.toMillis(), TimeUnit.MILLISECONDS)
     }
-    private fun local() = proxy.allServers.also { require(it.size <= 100) }.associate { registered ->
+    private fun local() = gameplayServers().also { require(it.size <= 100) }.associate { registered ->
         val info = registered.serverInfo
         require(Regex("[A-Za-z0-9_-]{1,64}").matches(info.name))
         info.name to (info.address.hostString to info.address.port)
@@ -82,7 +85,7 @@ class GatewayEndpointDiscovery(
     override fun check(request: AdmissionRequest): CompletionStage<AdmissionResult> = refresh().thenCompose { inventory ->
         val name = request.targetServerId
         val endpoint = inventory.endpoints[name]
-        if (endpoint == null || !endpoint.present || endpoint.server == null || local()[name] != (endpoint.address to endpoint.port))
+        if (name == waitingServer || endpoint == null || !endpoint.present || endpoint.server == null || local()[name] != (endpoint.address to endpoint.port))
             CompletableFuture.completedFuture<AdmissionResult>(AdmissionResult.Denied("ENDPOINT_NOT_BOUND"))
         else request.resolvedTarget(endpoint.server).thenCompose {
             backend.check(AdmissionRequest(request.connectionId, request.transferId, request.transferSequence, endpoint.server, name, endpoint.revision))
