@@ -2,6 +2,10 @@
 # This selects the exact P/Limbo distribution,not stock Velocity compatibility.
 # Provision journal-directory with protected local ownership/permissions first.
 # The Bearer value belongs only in the named environment variable,never in this file.
+# Scoped END defaults off. For a configured development pair, run LASLOG's
+# back-end/laslog-server/config/gateway-development.ps1 before starting both processes.
+# An explicit LASLOG_SCOPED_END_ENABLED=false disables the plugin lane.
+# Source address reporting is separate and opt-in; do not guess proxy provenance.
 format=1
 provider=velocity-p-snapshot16
 backend-uri=https://<laslog-host>/api/v1/gateway/
