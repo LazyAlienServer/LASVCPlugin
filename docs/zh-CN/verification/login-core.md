@@ -6,10 +6,10 @@
 .\gradlew.bat test --tests "*gateway.login.*" --offline --no-daemon --console=plain
 ```
 
-若要验证普通 JAR 并记录测试和精确源码快照，先按[隔离协议工具](protocol-probes.md#原版-api-与引用探针)准备经哈希核验的 LimboAPI 和 Rememberme 引用输入，再运行：
+若要验证普通 JAR 并记录测试和精确源码快照，只需标准构建。不需要 LimboAPI、Rememberme 或其他外部探针输入：
 
 ```powershell
-.\gradlew.bat build w08ProbeJar w08LimboProbeJar verifyW08RefArtifacts --offline --no-daemon --console=plain
+.\gradlew.bat build --offline --no-daemon --console=plain
 python tools/login-core/verify_login_core.py --label green-coordinator
 ```
 

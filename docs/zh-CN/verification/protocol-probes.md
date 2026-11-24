@@ -23,7 +23,7 @@ python tools/w08-probe/run.py --java-home "$env:JAVA_HOME"
 
 ```powershell
 python tools/w08-probe/inspect_artifacts.py ref/limboapi-1.1.27-SNAPSHOT.jar ref/Rememberme-1.1.jar --output build/w08-ref-inventory.json
-.\gradlew.bat build w08ProbeJar w08LimboProbeJar verifyW08RefArtifacts --offline --no-daemon --console=plain
+.\gradlew.bat w08ProbeJar w08LimboProbeJar --offline --no-daemon --console=plain
 python tools/w08-probe/run_ref_combination.py --java-home "$env:JAVA_HOME"
 ```
 

@@ -13,7 +13,6 @@ import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneOffset
-import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -188,21 +187,5 @@ class AdmissionHttpTest {
             AdmissionRequest("../other", "t", 1, "s")
         }
         assertThrows(IllegalArgumentException::class.java) { AdmissionRequest("c", "t", 9_007_199_254_740_992L, "s") }
-    }
-
-    @Test
-    fun `legacy contract encodes final target and rejects ambiguous responses`() {
-        val index = AtomicInteger()
-        val queries = java.util.concurrent.CopyOnWriteArrayList<String>()
-        server.createContext("/") {
-            queries += it.requestURI.rawQuery
-            it.reply(listOf(" true \n", "false", "{\"allowed\":true}")[index.getAndIncrement()], contentType = "text/plain")
-        }
-        val client = LegacyWhitelistClient(URI("http://127.0.0.1:${server.address.port}/check"), transport())
-        val uuid = UUID.randomUUID()
-        assertInstanceOf(AdmissionResult.Allowed::class.java, client.check(uuid, "survival & test").get(3, TimeUnit.SECONDS))
-        assertEquals(AdmissionResult.Denied("ACCESS_DENIED"), client.check(uuid, "b").get(3, TimeUnit.SECONDS))
-        assertEquals(AdmissionResult.Unavailable("INVALID_RESPONSE"), client.check(uuid, "b").get(3, TimeUnit.SECONDS))
-        assertEquals("uuid=$uuid&originalServer=survival+%26+test", queries.first())
     }
 }

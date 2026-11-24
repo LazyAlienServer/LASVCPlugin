@@ -1,6 +1,6 @@
 # LASVCPlugin
 
-LASVCPlugin 将 Velocity 接入 LAS LOG，负责 Minecraft 登录、当前连接的浏览器身份确认、目标准入和连接关闭。正常入口读取 `plugins/lasvcplugin/gateway.properties`；不读取 `PlayerAuthURL`，不注册旧布尔鉴权监听器。
+LASVCPlugin 将 Velocity 接入 LAS LOG，负责 Minecraft 登录、当前连接的浏览器身份确认、目标准入和连接关闭。插件从 `plugins/lasvcplugin/gateway.properties` 读取配置；旧 `PlayerAuthURL` 不再支持。
 
 ## 构建
 

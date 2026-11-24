@@ -9,7 +9,6 @@
 | `src/stockProvider/` | 官方 Velocity + LimboAPI 提供者，仅编译依赖公开 API，不包含代理或 LimboAPI 的实现。 |
 | `src/nativeProviderP/`、`src/w08LoginAdapter/` | 固定 Velocity 配对的原生提供者及适配层。`nativeProviderP` 源码集同时编译这两处，不进普通 JAR。 |
 | `src/w08Probe/`、`src/w08LimboProbe/`、`src/w08PaperProbe/`、`src/w08PaperGatewayProbe/` | 可单独打包的隔离观察器和夹具。 |
-| `src/w08RefTest/` | 固定引用 JAR 的专项检查，由 `verifyW08RefArtifacts` 显式执行。 |
 | `config/`、`gradle/` | 可提交的配置样例和 Wrapper。部署使用外置、受保护的实际配置。 |
 | `docs/`、`tools/` | 任务式文档和可执行工具分开；`tools/` 内已冻结的审阅包资料和输入留在原位。 |
 | `build/`、`ref/`、`runs/`、`run/` | 生成输出、按哈希固定的外部引用、私有持久测试或本地代理状态；不随源码提交。不要对已有运行目录执行 `clean`。 |

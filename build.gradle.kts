@@ -104,20 +104,6 @@ val w08ProbeJar = tasks.register<com.github.jengelman.gradle.plugins.shadow.task
     relocate("com.google.gson", "com.LZAlien.lASVCPlugin.w08.libs.gson")
 }
 
-// Explicit bytecode-level verification of user-provided references; outside normal test/runtime.
-val w08RefTest = sourceSets.create("w08RefTest")
-configurations[w08RefTest.implementationConfigurationName].extendsFrom(configurations.testImplementation.get())
-configurations[w08RefTest.runtimeOnlyConfigurationName].extendsFrom(configurations.testRuntimeOnly.get())
-tasks.register<Test>("verifyW08RefArtifacts") {
-    description = "Verify the fixed Rememberme reference JAR against disposable event fixtures"
-    group = "verification"
-    testClassesDirs = w08RefTest.output.classesDirs
-    classpath = w08RefTest.runtimeClasspath
-    inputs.file(layout.projectDirectory.file("ref/Rememberme-1.1.jar"))
-    systemProperty("las.w08.ref.dir", layout.projectDirectory.dir("ref").asFile.absolutePath)
-    useJUnitPlatform()
-}
-
 val w08LimboProbe = sourceSets.create("w08LimboProbe") {
     compileClasspath += sourceSets.main.get().compileClasspath + w08Probe.output + files("ref/limboapi-1.1.27-SNAPSHOT.jar")
 }
