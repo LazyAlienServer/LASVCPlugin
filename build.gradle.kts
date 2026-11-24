@@ -36,6 +36,29 @@ dependencies {
     testImplementation("com.velocitypowered:velocity-api:$velocityApiVersion")
 }
 
+val limboReference = layout.projectDirectory.file("ref/limboapi-1.1.27-SNAPSHOT.jar")
+val stockProvider = sourceSets.create("stockProvider") {
+    compileClasspath += sourceSets.main.get().output + sourceSets.main.get().compileClasspath +
+        configurations.runtimeClasspath.get() + files(limboReference)
+}
+val verifyStockProviderInput = tasks.register("verifyStockProviderInput") {
+    doLast {
+        val jar = limboReference.asFile
+        check(jar.isFile && HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(jar.readBytes())) ==
+            "1011bd362a6e9c3de5e6a2d7f8e59065f2c6ee7c99d09318f8dd713e89e01a18") { "Missing or changed LimboAPI stock reference" }
+    }
+}
+tasks.named("compileStockProviderKotlin") { dependsOn(verifyStockProviderInput, tasks.named("classes")) }
+tasks.register<com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar>("stockProviderJar") {
+    group = "build"
+    description = "Build LASVCPlugin for official Velocity and the pinned LimboAPI"
+    archiveClassifier.set("stock-all")
+    from(sourceSets.main.get().output, stockProvider.output)
+    configurations = listOf(project.configurations.runtimeClasspath.get())
+    relocate("com.google.gson", "com.LZAlien.lASVCPlugin.libs.gson")
+    mergeServiceFiles()
+}
+
 // Optional exact-provider distribution. The stock main build never compiles against proxy internals.
 val nativeProxy = providers.gradleProperty("lasNativeProxyJar")
 val nativeProviderP = sourceSets.create("nativeProviderP") {

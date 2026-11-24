@@ -42,7 +42,7 @@ class GatewayRuntime private constructor(
         fun start(owner: Any, proxy: ProxyServer, settings: GatewaySettings,
                   environment: Map<String, String>, observations: BiConsumer<String, Map<String, Any>>): GatewayRuntime {
             val providers = ServiceLoader.load(GatewayNativeProvider::class.java, GatewayNativeProvider::class.java.classLoader).toList()
-            require(providers.size == 1 && providers.single().id == settings.provider) { "Install the matching native-provider plugin artifact" }
+            require(providers.size == 1 && providers.single().id == settings.provider) { "Install the matching gateway-provider plugin artifact" }
             return start(owner, proxy, settings, environment, observations, providers.single())
         }
 
@@ -50,6 +50,11 @@ class GatewayRuntime private constructor(
                            environment: Map<String, String>, observations: BiConsumer<String, Map<String, Any>>,
                            provider: GatewayNativeProvider): GatewayRuntime {
             require(provider.id == settings.provider) { "Native provider mismatch" }
+            if (settings.provider == "velocity-stock-4.1.0") {
+                require(environment["LASLOG_SCOPED_END_ENABLED"] != "true" && "LASLOG_SOURCE_PROVENANCE" !in environment) {
+                    "Scoped END and network source reporting require the native provider"
+                }
+            }
             val waitingInfo = settings.waitingServer?.let { name ->
                 val info = proxy.getServer(name).orElse(null)?.serverInfo
                 require(info?.name == name) { "Waiting server missing from Velocity" }

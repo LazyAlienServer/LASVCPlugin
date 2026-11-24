@@ -1,13 +1,10 @@
 # Install as plugins/lasvcplugin/gateway.properties after replacing every placeholder.
-# This selects the exact native cutover candidate, not stock Velocity compatibility.
+# Install the stock-all JAR with official Velocity 4.1.0 build 22 and the pinned LimboAPI.
 # Provision journal-directory with protected local ownership/permissions first.
 # The Bearer value belongs only in the named environment variable,never in this file.
-# Scoped END defaults off. For a configured development pair, run LASLOG's
-# back-end/laslog-server/config/gateway-development.ps1 before starting both processes.
-# An explicit LASLOG_SCOPED_END_ENABLED=false disables the plugin lane.
-# Source address reporting is separate and opt-in; do not guess proxy provenance.
+# Scoped END and network source reporting require the native provider; leave them disabled here.
 format=1
-provider=velocity-native-cutover-snapshot16
+provider=velocity-stock-4.1.0
 # Only use direct if Velocity receives the original Minecraft handshake and Login Start.
 # Do not put a Minecraft proxy or translator in front of it, or enable HAProxy PROXY protocol.
 login-ingress=direct
@@ -16,8 +13,7 @@ confirmation-origin=https://<laslog-browser-host>
 allow-loopback-http=false
 credential-environment=LASLOG_GATEWAY_CREDENTIAL
 # Gameplay targets are discovered from Velocity and explicitly bound in LASLOG.
-# Optional dedicated restricted backend. Omit for Limbo; an invalid value never falls back.
-# waiting-server=<exact-velocity-server-name>
+# Omit waiting-server on stock Velocity; it uses LimboAPI.
 # Optional plain chat text with exactly one {{clickable label}} for the browser confirmation link.
 # confirmation-message=请登录 LASLOG {{验证当前连接}}
 http-timeout=<ISO-8601-duration>

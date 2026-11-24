@@ -6,6 +6,7 @@
 | --- | --- |
 | `src/main/` | 正常插件入口、网关和登录协调器。`templates/` 存构建模板；不编辑生成的 `BuildConstants` 或 `velocity-plugin.json`。 |
 | `src/test/` | 标准 JUnit 测试；会使用 W08 合成探针输出，探针不进入普通或原生配对插件 JAR。 |
+| `src/stockProvider/` | 官方 Velocity + LimboAPI 提供者，仅编译依赖公开 API，不包含代理或 LimboAPI 的实现。 |
 | `src/nativeProviderP/`、`src/w08LoginAdapter/` | 固定 Velocity 配对的原生提供者及适配层。`nativeProviderP` 源码集同时编译这两处，不进普通 JAR。 |
 | `src/w08Probe/`、`src/w08LimboProbe/`、`src/w08PaperProbe/`、`src/w08PaperGatewayProbe/` | 可单独打包的隔离观察器和夹具。 |
 | `src/w08RefTest/` | 固定引用 JAR 的专项检查，由 `verifyW08RefArtifacts` 显式执行。 |
@@ -15,13 +16,23 @@
 
 ## 标准构建
 
-在插件根目录使用 JDK 25 和 Gradle 9.6.1 Wrapper。Velocity API、注解处理器和 `runVelocity` 共用 [`gradle.properties`](../../../gradle.properties) 的 4.1.0 基线；编译基线不等于 stock Velocity 运行兼容。
+在插件根目录使用 JDK 25 和 Gradle 9.6.1 Wrapper。Velocity API、注解处理器和 `runVelocity` 共用 [`gradle.properties`](../../../gradle.properties) 的 4.1.0 基线。
 
 ```powershell
 .\gradlew.bat build --no-daemon --console=plain
 ```
 
 Unix 使用 `sh ./gradlew`。依赖已解析时可加 `--offline`。标准构建不启动代理，不需要原生代理或 Limbo 输入。`runVelocity` 会启动代理，不是常规构建或正式网关验收。
+
+## 官方 Velocity 配套构建
+
+向隔离副本的 `ref/` 提供 `limboapi-1.1.27-SNAPSHOT.jar`（SHA-256 `1011bd362a6e9c3de5e6a2d7f8e59065f2c6ee7c99d09318f8dd713e89e01a18`）。
+
+```powershell
+.\gradlew.bat stockProviderJar --offline --no-daemon --console=plain
+```
+
+把 `build/libs/LASVCPlugin-1.0-SNAPSHOT-stock-all.jar` 和上述 LimboAPI 安装到官方 Velocity **4.1.0 build 22**（SHA-256 `bff15036c6a43f0db66600ee405407aa71e95fbf05d692e35e8ab364c7c9083d`）。不编译、重打包或补丁 Velocity。启动步骤及限制见[官方 Velocity 联调](../operations/configuration.md#官方-velocity-联调)。
 
 ## 配套原生候选
 

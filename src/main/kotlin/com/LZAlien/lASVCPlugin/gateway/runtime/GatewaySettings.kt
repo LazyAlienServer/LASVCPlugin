@@ -72,7 +72,8 @@ class GatewaySettings private constructor(
             require(endpoint(origin) && origin.scheme == "https" && origin.rawPath in setOf("", "/")) { "Invalid confirmation origin" }
             val credential = required("credential-environment")
             require(Regex("[A-Z][A-Z0-9_]{0,127}").matches(credential)) { "Invalid credential environment name" }
-            val provider = required("provider"); require(provider == "velocity-native-cutover-snapshot16") { "Unsupported native provider" }
+            val provider = required("provider")
+            require(provider == "velocity-stock-4.1.0" || provider == "velocity-native-cutover-snapshot16") { "Unsupported gateway provider" }
             require(required("login-ingress") == "direct") { "Native login provenance requires direct Minecraft ingress" }
             require(values.stringPropertyNames().none { it.startsWith("target.") }) { "Manual target mappings are no longer supported; bind discovered endpoints in LASLOG" }
             val waitingServer = (values.remove("waiting-server") as? String)?.also {
