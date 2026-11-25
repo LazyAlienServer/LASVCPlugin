@@ -1,5 +1,7 @@
 import org.jetbrains.gradle.ext.settings
 import org.jetbrains.gradle.ext.taskTriggers
+import java.io.OutputStream
+import java.security.DigestInputStream
 import java.security.MessageDigest
 import java.util.HexFormat
 
@@ -59,96 +61,33 @@ tasks.register<com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar>("stoc
     mergeServiceFiles()
 }
 
-// Optional exact-provider distribution. The stock main build never compiles against proxy internals.
-val nativeProxy = providers.gradleProperty("lasNativeProxyJar")
-val nativeProviderP = sourceSets.create("nativeProviderP") {
-    java.srcDir("src/w08LoginAdapter/java")
-    compileClasspath = files(nativeProxy.orNull ?: "build/missing-native-provider.jar",
-        "ref/limboapi-1.1.27-SNAPSHOT.jar", sourceSets.main.get().output, configurations.runtimeClasspath)
+// The stock-flow observer is a standalone Paper plugin, not part of either Velocity JAR.
+val paperApi = layout.buildDirectory.file("stock-flow/paper-api/paper-api-26.2.build.92-stable.jar")
+val viaVersion = layout.projectDirectory.file("ref/ViaVersion-5.11.1-SNAPSHOT.jar")
+val paperObserver = sourceSets.create("paperObserver") {
+    java.setSrcDirs(listOf("tools/stock-flow/paper-observer/java"))
+    resources.setSrcDirs(listOf("tools/stock-flow/paper-observer/resources"))
+    compileClasspath += sourceSets.main.get().compileClasspath + files(paperApi, viaVersion)
 }
-val verifyNativeProviderInputs = tasks.register("verifyNativeProviderInputs") {
+val verifyPaperObserverInputs = tasks.register("verifyPaperObserverInputs") {
     doLast {
-        check(nativeProxy.isPresent) { "Supply -PlasNativeProxyJar=<reviewed-native-cutover-proxy.jar>" }
-        for ((path, expected) in listOf(file(nativeProxy.get()) to "07240726db4cd6bc4b84b8588fda9aa437e5bf7c2bf38f0f7c2d3dbbfd58208e",
-            file("ref/limboapi-1.1.27-SNAPSHOT.jar") to "1011bd362a6e9c3de5e6a2d7f8e59065f2c6ee7c99d09318f8dd713e89e01a18")) {
-            check(path.isFile && HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(path.readBytes())) == expected) { "Native provider input mismatch" }
+        for ((path, expected) in listOf(
+            paperApi.get().asFile to "31103ce20aec0e375e13c3b461ecd15e8fe0ce6b975986efc71064642453b241",
+            viaVersion.asFile to "c40e43397d83de8a715e5763556cad7377b9efd94a1b2ea8ffce0fb46de4e15a"
+        )) {
+            check(path.isFile) { "Missing Paper observer input: $path (see docs/zh-CN/verification/laslog-integration.md)" }
+            val digest = MessageDigest.getInstance("SHA-256")
+            DigestInputStream(path.inputStream(), digest).use { it.transferTo(OutputStream.nullOutputStream()) }
+            check(HexFormat.of().formatHex(digest.digest()) == expected) { "Changed Paper observer input: $path" }
         }
     }
 }
-tasks.named(nativeProviderP.compileJavaTaskName) { dependsOn(verifyNativeProviderInputs, tasks.named("classes")) }
-tasks.register<com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar>("nativeProviderPJar") {
-    group = "build"
-    description = "Build configurable LASLOG entry for the native cutover candidate"
-    dependsOn(verifyNativeProviderInputs)
-    archiveClassifier.set("native-cutover-all")
-    from(sourceSets.main.get().output, nativeProviderP.output)
-    configurations = listOf(project.configurations.runtimeClasspath.get())
-    relocate("com.google.gson", "com.LZAlien.lASVCPlugin.libs.gson")
-    mergeServiceFiles()
-}
-
-// Throwaway W08 evidence plugin: never included in either production plugin JAR.
-val w08Probe = sourceSets.create("w08Probe") {
-    compileClasspath += sourceSets.main.get().compileClasspath
-}
-sourceSets.test {
-    compileClasspath += w08Probe.output
-    runtimeClasspath += w08Probe.output
-}
-val w08ProbeJar = tasks.register<com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar>("w08ProbeJar") {
-    description = "Build the isolated, synthetic-only W08 observation plugin"
+tasks.named(paperObserver.compileJavaTaskName) { dependsOn(verifyPaperObserverInputs) }
+tasks.register<Jar>("paperObserverJar") {
+    description = "Build the isolated stock-flow Paper join observer"
     group = "verification"
-    archiveClassifier.set("w08-probe")
-    from(w08Probe.output)
-    configurations = listOf(project.configurations.runtimeClasspath.get())
-    relocate("com.google.gson", "com.LZAlien.lASVCPlugin.w08.libs.gson")
-}
-
-val w08LimboProbe = sourceSets.create("w08LimboProbe") {
-    compileClasspath += sourceSets.main.get().compileClasspath + w08Probe.output + files("ref/limboapi-1.1.27-SNAPSHOT.jar")
-}
-tasks.register<Jar>("w08LimboProbeJar") {
-    description = "Build a separate synthetic Limbo enter/release observer using the supplied API"
-    group = "verification"
-    archiveClassifier.set("w08-limbo-probe")
-    from(w08LimboProbe.output)
-    doFirst {
-        val digest = MessageDigest.getInstance("SHA-256")
-            .digest(file("ref/limboapi-1.1.27-SNAPSHOT.jar").readBytes())
-        check(HexFormat.of().formatHex(digest) == "1011bd362a6e9c3de5e6a2d7f8e59065f2c6ee7c99d09318f8dd713e89e01a18") {
-            "Unexpected LimboAPI reference artifact"
-        }
-    }
-}
-
-val w08PaperProbe = sourceSets.create("w08PaperProbe") {
-    compileClasspath += sourceSets.main.get().compileClasspath
-    compileClasspath += files("ref/ViaVersion-5.11.1-SNAPSHOT.jar")
-    compileClasspath += fileTree(layout.projectDirectory.dir("build/w08-probe/paper-api")) { include("*.jar") }
-}
-tasks.register<Jar>("w08PaperProbeJar") {
-    description = "Build a disposable Paper ViaProtocol observation plugin"
-    group = "verification"
-    archiveClassifier.set("w08-paper-probe")
-    from(w08PaperProbe.output)
-    doFirst {
-        val actual = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
-            .digest(file("ref/ViaVersion-5.11.1-SNAPSHOT.jar").readBytes()))
-        check(actual == "c40e43397d83de8a715e5763556cad7377b9efd94a1b2ea8ffce0fb46de4e15a")
-        val api = file("build/w08-probe/paper-api/paper-api-26.2.build.92-stable.jar")
-        check(HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(api.readBytes())) ==
-            "31103ce20aec0e375e13c3b461ecd15e8fe0ce6b975986efc71064642453b241")
-    }
-}
-
-val w08PaperGatewayProbe = sourceSets.create("w08PaperGatewayProbe") {
-    compileClasspath += sourceSets.main.get().compileClasspath
-}
-tasks.register<Jar>("w08PaperGatewayProbeJar") {
-    description = "Build the isolated Paper-path gateway fixture; not LASLOG admission"
-    group = "verification"
-    archiveClassifier.set("w08-paper-gateway-probe")
-    from(w08PaperGatewayProbe.output)
+    archiveClassifier.set("paper-observer")
+    from(paperObserver.output)
 }
 
 tasks {

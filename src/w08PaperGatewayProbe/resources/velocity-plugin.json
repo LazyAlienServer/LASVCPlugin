@@ -1,8 +1,0 @@
-{
-  "id": "las-w08-paper-gateway-probe",
-  "name": "LAS W08 Paper Gateway THROWAWAY Fixture",
-  "version": "w08-b2",
-  "description": "Synthetic loopback Paper-path evidence only, no LASLOG authentication or admission",
-  "authors": ["LAS_TEAM"],
-  "main": "com.LZAlien.lASVCPlugin.w08papergateway.PaperGatewayProbe"
-}

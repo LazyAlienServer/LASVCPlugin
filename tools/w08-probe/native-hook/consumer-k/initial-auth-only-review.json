@@ -1,8 +1,0 @@
-{
-  "schema": "w08-k-required-local-consumer-review-v1",
-  "status": "rejected-auth-only-barrier-limbo-regression",
-  "proxySha256": "1d24d4977d7e8f974e962225d9176efb7dd65d91f4253716ad8735d3dfe39e71",
-  "observerSha256": "a718c75b40bcbdd2c9a4b04a83253337c9d779745a952f3aae4e4ff83bd9896b",
-  "deltaSha256": "d9b0c9109acb32201c79cc4a49ddd3d1637b79e7c771913a030616157584322a",
-  "scope": "Single-owner local receipt and native result barrier; not signing, durable/remote/business acceptance or a supported provider"
-}

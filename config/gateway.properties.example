@@ -2,7 +2,7 @@
 # Install the stock-all JAR with official Velocity 4.1.0 build 22 and the pinned LimboAPI.
 # Provision journal-directory with protected local ownership/permissions first.
 # The Bearer value belongs only in the named environment variable,never in this file.
-# Scoped END and network source reporting require the native provider; leave them disabled here.
+# Scoped END and network source reporting are unavailable on this provider; leave them disabled.
 format=1
 provider=velocity-stock-4.1.0
 # Only use direct if Velocity receives the original Minecraft handshake and Login Start.
@@ -13,14 +13,14 @@ confirmation-origin=https://<laslog-browser-host>
 allow-loopback-http=false
 credential-environment=LASLOG_GATEWAY_CREDENTIAL
 # Gameplay targets are discovered from Velocity and explicitly bound in LASLOG.
-# Omit waiting-server on stock Velocity; it uses LimboAPI.
+# Do not set waiting-server; the stock provider uses LimboAPI.
 # Optional plain chat text with exactly one {{clickable label}} for the browser confirmation link.
 # confirmation-message=请登录 LASLOG {{验证当前连接}}
 http-timeout=<ISO-8601-duration>
 service-timeout=<ISO-8601-duration-at-least-http-timeout>
 transfer-timeout=<ISO-8601-duration>
 maximum-waiting=<ISO-8601-duration>
-maximum-connections=<1-through-128-for-p-provider>
+maximum-connections=<1-through-128>
 service-threads=<positive-bound>
 service-queue=<positive-bound>
 confirmation-interval=<ISO-8601-duration>

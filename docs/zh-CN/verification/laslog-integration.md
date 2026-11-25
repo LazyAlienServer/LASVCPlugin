@@ -1,26 +1,40 @@
-# 隔离 LASLOG 后端联调（W09）
+# 官方 Velocity 隔离联调
 
-这些工具用真实 LAS LOG HTTP / BFF 和一次性 PostgreSQL 测试插件登录、确认、准入与关闭；页面测试用生成的真实前端及浏览器。身份是显式合成 fixture，不是官方账号/真实 SSO；代理运行在 `build/w09-login/` 新回环目录，进程自行停止。不要使用既有运行目录、世界或生产凭据。
+这条联调路径用正式入口 `-stock-all.jar`、官方 Velocity 4.1.0 build 22、固定 LimboAPI 和独立的 Paper 后端，连接真实 LASLOG HTTP／BFF、一次性 PostgreSQL 及真实浏览器。身份由隔离夹具提供，不代表真实 SSO 或官方 Minecraft 账号。运行只用新回环目录，不用既有运行目录、世界或生产凭据。
 
-## 当前配置入口
+## 准备固定输入
 
-使用 JDK 25 准备[配套原生候选](../development/build.md#配套原生候选)和固定 [Paper/API/观察器/客户端](protocol-probes.md)。从隔离 LASLOG 的 `back-end/laslog-server/` 使用 JDK 21 和 Docker 执行下列命令。指定兼容 Node、固定 SDK Maven 库、当前插件根，并通过 `LASLOG_W09_BROWSER_WORKER` 和哈希固定 `LASLOG_W09_PAPER_CACHE_MANIFEST` / `LASLOG_W09_PAPER_CACHE_MANIFEST_SHA256` 提供浏览器及公开 Paper bootstrap 缓存；缺失不自动换版本。
+在独立插件根目录用 JDK 25。按[构建说明](../development/build.md)准备 LimboAPI，再向 `ref/` 提供以下两项；不要按同名 `SNAPSHOT` 替换：
+
+| 制品 | SHA-256 |
+| --- | --- |
+| `ref/ViaVersion-5.11.1-SNAPSHOT.jar` | `c40e43397d83de8a715e5763556cad7377b9efd94a1b2ea8ffce0fb46de4e15a` |
+| `ref/ViaBackwards-5.11.1-SNAPSHOT.jar` | `ad45b4cca1c246a489a9c38fe7cb39f9718af17149b3bfd0468051d9a2404951` |
 
 ```powershell
-.\gradlew.bat verifyGatewayConfiguredEntry --offline --no-daemon --console=plain -PlaslogConfiguredEntryMode=positive -PlaslogNativePluginRoot=<isolated-plugin> -PlaslogNativeJavaHome=<jdk25> -PlaslogBrowserNode=<node.exe> -PlasSsoArtifactRepository=<reviewed-sdk-maven>
+python tools/stock-flow/prepare_paper_api.py
+python tools/stock-flow/prepare_paper_client.py
+.\gradlew.bat stockProviderJar paperObserverJar --offline --no-daemon --console=plain
 ```
 
-对应 `tools/w09-login/run_real_transfer.py --matrix configured --mode positive`：通过真实 `-native-cutover-all.jar` 和新 journal，而非 W09 bootstrap。配置专用外部等待时，明确确认当前连接仍不打开游戏 socket；随后用 Velocity `/server game` 发起该目标的当前准入。全矩阵还包括独立的 `limbo-initial-positive`、拒绝、后端不可达、撤权及端点解绑。单项不替代矩阵。已有浏览器／PG 正向记录到达目标 Paper 后因 keepalive 失败，未证明客户端可用；不要把较早成功演练或合成路由检查视为当前修复。
+Paper API 准备脚本下载或核对 `build/stock-flow/paper-api/paper-api-26.2.build.92-stable.jar`。客户端脚本要求 PATH 中有 npm，按 `tools/stock-flow/paper-client/package-lock.json` 安装至 `build/stock-flow/paper-client/node_modules`。`paperObserverJar` 生成 `build/libs/LASVCPlugin-1.0-SNAPSHOT-paper-observer.jar`，只装在此次隔离运行的 Paper 中；它记录 `LASLOG_STOCK_PAPER_JOIN`，向已到服的客户端发送 `LASLOG_STOCK_PAPER_READY`，不授予准入。代理包是另一个产物 `build/libs/LASVCPlugin-1.0-SNAPSHOT-stock-all.jar`。
 
-## 其他夹具与历史重放
+## 从 LASLOG 执行
 
-| LAS LOG 任务 | 入口/范围 |
+先在隔离 LASLOG checkout 的 `front-end/` 用项目指定的 Node 和 Yarn 执行 `yarn install --immutable`、`yarn build`，并为该检出安装 Playwright 所需 Chromium（`yarn playwright install chromium`）。再从 `back-end/laslog-server/` 使用 JDK 21、Docker 和兼容 Node，提供已审阅的 SDK Maven 仓库、隔离插件绝对路径、JDK 25 路径及所测 `-stock-all.jar` 的 SHA-256：
+
+```powershell
+.\gradlew.bat verifyGatewayStockFlow -PlaslogStockPluginRoot=<abs> -PlaslogStockJavaHome=<jdk25> -PlaslogBrowserNode=<node> -PlaslogStockPluginSha256=<hash> -PlasSsoArtifactRepository=<sdk repo>
+```
+
+启动前为 `tools/stock-flow/run_flow.py` 所在的测试进程提供：
+
+| 环境变量 | 固定输入 |
 | --- | --- |
-| `verifyGatewayNativeFlow` | `run_real_login.py`，独立 P/Limbo bootstrap + 真实 HTTP/PostgreSQL 登录、关闭。 |
-| `verifyGatewayBrowserNativeFlow` | `run_real_confirmation.py`，独立 bootstrap + 真实 BFF 浏览器确认；指定 `LASLOG_W09_BROWSER_WORKER`。 |
-| `verifyGatewayClosureRecovery` | `run_closure_recovery.py`，抓取后进程故障及历史精确关闭恢复。 |
-| `verifyGatewayTransferNativeFlow` | 用保留的旧基线 `6d575d8b45564e294627aeefefb7bab493aafab0` 的插件根运行旧 Paper/转服矩阵，不是新 `--matrix configured`。 |
-| `verifyGatewayNaturalExpiry` | 同一保留基线插件根，旧 `run_real_transfer.py --matrix expiry`，到期与中断恢复。 |
-| `verifyGatewayConfiguredEntry` | 当前原生选服入口、新 `--matrix configured`，既有历史配置不作迁移兼容。 |
+| `LASLOG_STOCK_VELOCITY_JAR` | 官方 Velocity 4.1.0 build 22，SHA-256 `bff15036c6a43f0db66600ee405407aa71e95fbf05d692e35e8ab364c7c9083d`。 |
+| `LASLOG_STOCK_PAPER_JAR` | 官方 Paper 26.2 build 92，SHA-256 `059d00bbce0fa1707739618b3276f5c80b9655dc0f964306fa799a9c7cb01cc2`。 |
+| `LASLOG_STOCK_PAPER_CACHE_MANIFEST` | 指向已审阅公开 Paper bootstrap 缓存的 JSON 清单：`files` 数组中的每项含 `sourcePath`（建议绝对路径）、`destinationRelativePath`（限 `cache/`、`libraries/` 或 `versions/` 下）及 `sha256`。不含现有配置、世界或凭据。 |
+| `LASLOG_STOCK_PAPER_CACHE_MANIFEST_SHA256` | 上述清单的 SHA-256。 |
+| `LASLOG_STOCK_ACCEPT_PAPER_EULA` | 阅读并接受 [Minecraft EULA](https://aka.ms/MinecraftEULA) 后，显式设为 `true`；仅用于此次一次性 Paper 运行。 |
 
-按任务显式提供 `-PlaslogNativePluginRoot` 和制品，不混用历史、新候选和运营进程。参见[配置和运行](../operations/configuration.md)及 LASLOG 仓库的 `specs/zh-CN/minecraft-gateway/configured-plugin-entry-contract.md`。物理关闭、端点准入、浏览器身份及游戏可用分别取证。
+浏览器确认、目标授权、Paper 到服及客户端可用分别取证。结论只覆盖实际通过的隔离场景，不替代[官方版运行限制](../operations/configuration.md)。历史定制代理和旧矩阵见 [Git 历史复现](protocol-probes.md)。

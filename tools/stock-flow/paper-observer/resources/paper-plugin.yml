@@ -1,0 +1,12 @@
+name: LASLogStockPaperObserver
+version: '1.0-SNAPSHOT'
+main: com.LZAlien.lASVCPlugin.stockflow.paper.PaperObserver
+api-version: '1.21'
+load: STARTUP
+authors: [LAS_TEAM]
+dependencies:
+  server:
+    ViaVersion:
+      load: BEFORE
+      required: true
+      join-classpath: true

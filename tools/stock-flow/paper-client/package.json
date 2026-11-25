@@ -1,0 +1,10 @@
+{
+  "name": "laslog-stock-paper-client",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Isolated stock-flow protocol client; no human credentials",
+  "dependencies": {
+    "minecraft-protocol": "1.66.2",
+    "minecraft-data": "3.97.0"
+  }
+}

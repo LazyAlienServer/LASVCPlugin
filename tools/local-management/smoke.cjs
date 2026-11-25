@@ -1,5 +1,5 @@
 // Real local proxy handshake only. Never prints or follows the private confirmation URL.
-const mc = require('../../build/w08-probe/paper-client/node_modules/minecraft-protocol');
+const mc = require('../../build/stock-flow/paper-client/node_modules/minecraft-protocol');
 const crypto = require('node:crypto');
 const client = mc.createClient({ host: '127.0.0.1', port: 25565, username: `LasT${crypto.randomBytes(5).toString('hex')}`,
   version: '1.18.2', auth: 'offline', hideErrors: true });

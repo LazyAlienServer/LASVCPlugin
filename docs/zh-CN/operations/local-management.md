@@ -1,6 +1,6 @@
-# Windows 本地管理测试
+# Windows 本地管理测试（历史）
 
-这是经运维人员显式启动的持久管理测试，连接真实 LAS LOG 与由其 owner 管理的 SSO，不使用合成身份、探针、历史世界副本。`runs/management-test/` 下的 credential、forwarding 配置、journal、世界必须原地保留；现有旧环境不自动升级、替换或重置。本文所列端口仅是该受保护的运维环境，并非本次隔离验证的运行端口。
+这是既有定制 Velocity 的运维手册，不是当前官方 Velocity 隔离联调。保留 `tools/local-management/environment.py` 和既有 `runs/management-test/` 原状；不迁移、不升级、不替换凭据、forwarding 配置、journal 或世界。此次清理不准备、不启动也不操作该环境。下列端口仅是该受保护的运维环境所用端口。
 
 | 组件 | 现有回环端口 |
 | --- | --- |
@@ -8,9 +8,9 @@
 | LAS LOG HTTPS / BFF | 3443 / 8090 |
 | Velocity / Paper `test-a` / `test-b` | 25565 / 25566 / 25567 |
 
-## 单独获批后准备并启动
+## 历史制品准备（仅单独获批后）
 
-从插件根目录执行下列命令。新环境仅用[固定原生选服候选](../development/build.md#配套原生候选)、固定 LimboAPI 和既有 Paper 26.2-92／Via 输入。两个 Paper 服启用 modern forwarding，使用为新环境生成的匹配密钥，只绑定回环。JDK 25、代理/插件和公开缓存须预审，不使用未知依赖或整树复制。首次准备创建新目录并设置当前用户、SYSTEM、Administrators ACL；不会替换已存在工件或复制旧配置/玩家/世界。
+在独立保留的 `6c79238e668231e36ff33c4015ac22d8c6964dd0` checkout 按[历史固定制品说明](../verification/protocol-probes.md)准备或取用已审阅的原生选服代理和配对插件。若使用保留的制品，按 `environment.py` 的 `PINS` 核对固定 SHA-256 和路径，并单独核对 `--plugin-sha256`；LimboAPI、Paper 26.2 build 92 及 Via 属于固定输入，缓存也只用已审阅的公开 bootstrap 文件。当前 checkout 不再构建这些原生制品，不得以 stock JAR 或同名未知文件替代。历史命令如下，当前不执行：
 
 ```powershell
 python tools/local-management/environment.py prepare --java "<jdk25>\bin\java.exe" --plugin-sha256 "<reviewed-native-cutover-plugin-sha256>"
@@ -37,6 +37,6 @@ node tools/local-management/smoke.cjs
 
 关闭使用原进程 `shutdown`/`stop`，超时不强杀；不是 Windows 服务，不会开机自启。日志在 `runs/management-test/<组件>/console.log` 与服务自己的 `logs/latest.log`。私有控制和凭据不得从受保护目录导出。不要对真实运行目录执行 Gradle clean。
 
-`probe` 仅验证状态握手。可选 `smoke.cjs` 使用已锁定的 `build/w08-probe/paper-client/node_modules` 内客户端，经协议 758 验证真实 Limbo 和第一方确认链接，然后关闭，不打印/跟随链接、不建立浏览器确认或准入。758 是探针选择，非通用客户端要求。真实名字查询必须在原安全期限内可达，不可用仿造的 ABSENT 代替。任何 Paper/Via keepalive 故障都应如实记录，不放宽认证或超时。
+`probe` 仅验证状态握手。当前 checkout 保留的可选 `smoke.cjs` 先用 `python tools/stock-flow/prepare_paper_client.py` 安装锁定的 `build/stock-flow/paper-client/node_modules`；若重放历史 checkout，则按历史文档准备其锁定客户端。脚本经协议 758 验证真实 Limbo 和第一方确认链接，然后关闭，不打印／跟随链接，也不建立浏览器确认或准入。真实名字查询必须在原安全期限内可达，不用仿造的 ABSENT 代替，不放宽认证或超时。
 
 其他环境从[配置和运行](configuration.md)开始，不复用本页的持久测试目录和凭据。
