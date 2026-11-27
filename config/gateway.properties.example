@@ -4,7 +4,6 @@
 # The Bearer value belongs only in the named environment variable,never in this file.
 # Scoped END and network source reporting are unavailable on this provider; leave them disabled.
 format=1
-provider=velocity-stock-4.1.0
 # Only use direct if Velocity receives the original Minecraft handshake and Login Start.
 # Do not put a Minecraft proxy or translator in front of it, or enable HAProxy PROXY protocol.
 login-ingress=direct

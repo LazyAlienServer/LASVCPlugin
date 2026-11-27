@@ -11,14 +11,13 @@ import java.util.Properties
 /** Explicit local configuration;the Bearer value is obtained separately and is never a property. */
 class GatewaySettings private constructor(
     val backend: URI, val confirmationOrigin: URI, val credentialEnvironment: String,
-    val provider: String, val waitingServer: String?,
     val confirmationMessage: ConfirmationMessage,
     val login: LoginLimits, val httpTimeout: Duration, val serviceThreads: Int, val serviceQueue: Int,
     val confirmationInterval: Duration, val endpointInterval: Duration, val executionWait: Duration, val executionInterval: Duration,
     val executionTimeout: Duration, val executionBatch: Int, val journalDirectory: Path,
     val closures: NativeClosureLimits,
 ) {
-    override fun toString() = "GatewaySettings(provider=$provider, targets=[Velocity discovery], credential=[external])"
+    override fun toString() = "GatewaySettings(targets=[Velocity discovery], credential=[external])"
 
     class ConfirmationMessage private constructor(val prefix: String, val label: String, val suffix: String) {
         companion object {
@@ -72,13 +71,9 @@ class GatewaySettings private constructor(
             require(endpoint(origin) && origin.scheme == "https" && origin.rawPath in setOf("", "/")) { "Invalid confirmation origin" }
             val credential = required("credential-environment")
             require(Regex("[A-Z][A-Z0-9_]{0,127}").matches(credential)) { "Invalid credential environment name" }
-            val provider = required("provider")
-            require(provider == "velocity-stock-4.1.0" || provider == "velocity-native-cutover-snapshot16") { "Unsupported gateway provider" }
             require(required("login-ingress") == "direct") { "Native login provenance requires direct Minecraft ingress" }
             require(values.stringPropertyNames().none { it.startsWith("target.") }) { "Manual target mappings are no longer supported; bind discovered endpoints in LASLOG" }
-            val waitingServer = (values.remove("waiting-server") as? String)?.also {
-                require(Regex("[A-Za-z0-9_-]{1,64}").matches(it)) { "Invalid waiting server" }
-            }
+            require(!values.containsKey("waiting-server")) { "External waiting servers are unsupported; LASVCPlugin uses LimboAPI" }
             val confirmationMessage = ConfirmationMessage.parse(values.remove("confirmation-message") as? String)
             val http = duration("http-timeout", Duration.ofMillis(100), Duration.ofSeconds(30))
             val service = duration("service-timeout", http, Duration.ofSeconds(60))
@@ -102,7 +97,7 @@ class GatewaySettings private constructor(
             val timeout = duration("journal-request-timeout", Duration.ofMillis(100), Duration.ofSeconds(30))
             val recoveryBatch = integer("journal-batch", 1..records)
             require(values.isEmpty()) { "Unknown gateway setting" }
-            return GatewaySettings(base, origin, credential, provider, waitingServer, confirmationMessage,
+            return GatewaySettings(base, origin, credential, confirmationMessage,
                 LoginLimits(service, waiting, capacity, transfer), http, threads, queue, confirmation, endpoints,
                 executionWait, executionInterval, executionTimeout, batch, journal,
                 NativeClosureLimits(records, bytes, retention, interval, timeout, recoveryBatch))

@@ -31,14 +31,15 @@ class LASVCPlugin @Inject constructor(
     @Subscribe fun initialize(event: ProxyInitializeEvent) {
         try {
             val settings = GatewaySettings.load(directory.resolve("gateway.properties"))
-            runtime = GatewayRuntime.start(this, proxy, settings, System.getenv()) { kind, fields ->
+            val active = GatewayRuntime.start(this, proxy, settings, System.getenv()) { kind, fields ->
                 // No names,click URLs,credential values or response bodies enter normal logs.
                 if (kind.endsWith("UNCONFIRMED")) logger.warn("LASLOG gateway operation unconfirmed: {}", kind)
                 val allowed = setOf("handle", "ownerThread", "registered", "phase", "target", "disposition",
                     "eventKind", "associated", "sequence", "outcome", "endStatus", "success", "reason", "mode", "source")
                 logger.info("LASLOG_GATEWAY {}", json.toJson(mapOf("kind" to kind) + fields.filterKeys { it in allowed }))
             }
-            logger.info("LASLOG gateway started with native provider {} and Velocity endpoint discovery", settings.provider)
+            runtime = active
+            logger.info("LASLOG gateway started with native provider {} and Velocity endpoint discovery", active.providerId)
         } catch (_: Throwable) {
             logger.error("LASLOG gateway startup failed; check gateway.properties,credential environment,native provider and provisioned journal. New login/transfers are refused.")
         }

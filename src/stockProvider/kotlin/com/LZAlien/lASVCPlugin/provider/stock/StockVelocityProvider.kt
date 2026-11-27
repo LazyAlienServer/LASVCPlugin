@@ -40,7 +40,6 @@ class StockVelocityProvider : GatewayNativeProvider {
 
     override fun prepare(proxy: ProxyServer, settings: GatewaySettings,
                          observations: BiConsumer<String, Map<String, Any>>): GatewayPlatform {
-        require(settings.waitingServer == null) { "The stock provider uses LimboAPI, not an external waiting server" }
         pin(proxy, "bff15036c6a43f0db66600ee405407aa71e95fbf05d692e35e8ab364c7c9083d")
         val factory = proxy.pluginManager.getPlugin("limboapi").orElseThrow().instance.orElseThrow() as LimboFactory
         pin(factory, "1011bd362a6e9c3de5e6a2d7f8e59065f2c6ee7c99d09318f8dd713e89e01a18")

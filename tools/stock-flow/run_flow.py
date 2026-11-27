@@ -229,7 +229,6 @@ haproxy-protocol = false
 log-player-connections = false
 ''', encoding='ascii')
     (config / 'gateway.properties').write_text(f'''format=1
-provider=velocity-stock-4.1.0
 login-ingress=direct
 backend-uri={os.environ['LASLOG_W09_BACKEND_URI']}
 confirmation-origin={os.environ['LASLOG_W09_CONFIRMATION_ORIGIN']}

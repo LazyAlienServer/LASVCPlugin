@@ -33,7 +33,6 @@ class GatewayRuntimeTest {
     private val credential = "$gateway.${"a".repeat(43)}"
     private fun configuration(base: String = "https://laslog.example/api/v1/gateway/") = """
         format=1
-        provider=velocity-native-cutover-snapshot16
         login-ingress=direct
         backend-uri=$base
         confirmation-origin=https://laslog.example
@@ -68,7 +67,7 @@ class GatewayRuntimeTest {
         } as ProxyServer
     }
     private class Provider(private val fail: String? = null) : GatewayNativeProvider {
-        override val id = "velocity-native-cutover-snapshot16"
+        override val id = "fixture"
         var closed = false
         var registered = false
         override fun prepare(proxy: ProxyServer, settings: GatewaySettings, observations: BiConsumer<String, Map<String, Any>>): GatewayPlatform {
@@ -95,14 +94,12 @@ class GatewayRuntimeTest {
         val settings = GatewaySettings.parse(valid, directory)
         assertEquals(directory.resolve("journal"), settings.journalDirectory)
         assertFalse(settings.toString().contains(credential))
-        assertNull(settings.waitingServer)
-        assertEquals("Wait-Exact", GatewaySettings.parse(valid + "\nwaiting-server=Wait-Exact", directory).waitingServer)
         for (invalid in listOf(valid + "\nformat=1", valid + "\ncredential=$credential", valid + "\nunknown=x",
-            valid + "\nauto-enter=true", valid + "\nwaiting-server=",
+            valid + "\nauto-enter=true", valid + "\nprovider=velocity-stock-4.1.0",
             valid.replace("login-ingress=direct", "login-ingress=translated"),
             valid.replace("http-timeout=PT0.1S", "http-timeout=PT0S"),
             valid.replace("journal-maximum-records=8", "journal-maximum-records=7"),
-            valid + "\ninitial-target=game", valid + "\nwaiting-server=invalid/name", valid + "\nwaiting-server=game ",
+            valid + "\ninitial-target=game", valid + "\nwaiting-server=game",
             valid + "\ntarget.game=12345678-1234-4234-8234-123456789abc",
             valid.replace("backend-uri=https://laslog.example", "backend-uri=http://remote.example"),
             valid.replace("/api/v1/gateway/", "/wrong/"),
@@ -144,16 +141,15 @@ class GatewayRuntimeTest {
             NativeClosureJournal(settings.journalDirectory, settings.backend, gateway, settings.closures).use { assertTrue(it.pending().isEmpty()) }
         } finally { server.stop(0) }
     }
-    @Test fun `missing credential or non exact waiting server refuses before provider registration`() {
+    @Test fun `missing credential or unsupported gateway features refuse before provider registration`() {
         val provider = Provider()
         val settings = GatewaySettings.parse(configuration(), directory)
         assertThrows(IllegalArgumentException::class.java) {
             GatewayRuntime.start(this, proxy(), settings, emptyMap(), BiConsumer { _, _ -> }, provider)
         }
-        for (name in listOf("unknown", "Game")) {
-            val explicit = GatewaySettings.parse(configuration() + "\nwaiting-server=$name", directory)
+        for (unsupported in listOf("LASLOG_SCOPED_END_ENABLED" to "true", "LASLOG_SOURCE_PROVENANCE" to "DIRECT")) {
             assertThrows(IllegalArgumentException::class.java) {
-                GatewayRuntime.start(this, proxy(), explicit, mapOf("TEST_GATEWAY_SECRET" to credential), BiConsumer { _, _ -> }, provider)
+                GatewayRuntime.start(this, proxy(), settings, mapOf("TEST_GATEWAY_SECRET" to credential, unsupported), BiConsumer { _, _ -> }, provider)
             }
         }
         assertFalse(provider.registered)

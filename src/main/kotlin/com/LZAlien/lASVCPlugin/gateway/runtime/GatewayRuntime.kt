@@ -17,13 +17,13 @@ class GatewayRuntime private constructor(
     private val closures: DurableNativeClosureLifecycle, private val services: ThreadPoolExecutor,
     private val transports: List<GatewayHttpTransport>,
     private val discovery: GatewayEndpointDiscovery,
-    private val scoped: ScopedEndPoller?,
+    internal val providerId: String,
 ) {
     private val closing = AtomicBoolean()
     private val stopped = CompletableFuture<Unit>()
     fun shutdown(): CompletionStage<Unit> {
         if (!closing.compareAndSet(false, true)) return stopped
-        discovery.close(); confirmations.close(); execution.close(); scoped?.close()
+        discovery.close(); confirmations.close(); execution.close()
         core.shutdown().handle { _, failure -> failure }.thenCompose { first ->
             platform.drainNativeEnds().handle { _, failure -> first ?: failure }
         }
@@ -42,26 +42,15 @@ class GatewayRuntime private constructor(
         fun start(owner: Any, proxy: ProxyServer, settings: GatewaySettings,
                   environment: Map<String, String>, observations: BiConsumer<String, Map<String, Any>>): GatewayRuntime {
             val providers = ServiceLoader.load(GatewayNativeProvider::class.java, GatewayNativeProvider::class.java.classLoader).toList()
-            require(providers.size == 1 && providers.single().id == settings.provider) { "Install the matching gateway-provider plugin artifact" }
+            require(providers.size == 1) { "Install the stock-all plugin JAR with exactly one gateway provider" }
             return start(owner, proxy, settings, environment, observations, providers.single())
         }
 
         internal fun start(owner: Any, proxy: ProxyServer, settings: GatewaySettings,
                            environment: Map<String, String>, observations: BiConsumer<String, Map<String, Any>>,
                            provider: GatewayNativeProvider): GatewayRuntime {
-            require(provider.id == settings.provider) { "Native provider mismatch" }
-            if (settings.provider == "velocity-stock-4.1.0") {
-                require(environment["LASLOG_SCOPED_END_ENABLED"] != "true" && "LASLOG_SOURCE_PROVENANCE" !in environment) {
-                    "Scoped END and network source reporting require the native provider"
-                }
-            }
-            val waitingInfo = settings.waitingServer?.let { name ->
-                val info = proxy.getServer(name).orElse(null)?.serverInfo
-                require(info?.name == name) { "Waiting server missing from Velocity" }
-                require(proxy.allServers.none { it.serverInfo.name != name && it.serverInfo.address == info.address }) {
-                    "Waiting server must be a dedicated backend"
-                }
-                info
+            require(environment["LASLOG_SCOPED_END_ENABLED"] != "true" && "LASLOG_SOURCE_PROVENANCE" !in environment) {
+                "Scoped END and network source reporting are unsupported"
             }
             val credential = GatewayServiceCredential(environment[settings.credentialEnvironment]
                 ?: throw IllegalArgumentException("Gateway credential environment is missing"))
@@ -77,8 +66,7 @@ class GatewayRuntime private constructor(
                 val executionHttp = transport(settings.executionTimeout)
                 val closureHttp = transport(settings.closures.requestTimeout)
                 val backend = HttpLoginBackend(settings.backend, credential, serviceHttp, clock)
-                val discovery = GatewayEndpointDiscovery(proxy, settings.backend, credential, serviceHttp, backend,
-                    settings.waitingServer, waitingInfo?.address)
+                val discovery = GatewayEndpointDiscovery(proxy, settings.backend, credential, serviceHttp, backend)
                     .also { cleanup.addFirst { it.close() } }
                 val journal = NativeClosureJournal(settings.journalDirectory, settings.backend,
                     UUID.fromString(environment.getValue(settings.credentialEnvironment).substringBefore('.')), settings.closures)
@@ -87,7 +75,6 @@ class GatewayRuntime private constructor(
                 val closures = DurableNativeClosureLifecycle(journal, closureBackend, closureBackend, clock, settings.closures)
                 cleanup.remove(journalCleanup); cleanup.addFirst { closures.close() }
                 val platform = provider.prepare(proxy, settings, observations); cleanup.addFirst { platform.close() }
-                if(platform is SourceAwarePlatform)platform.installSourceObserver(HttpNativeSourceObserver.configured(settings.backend,credential,serviceHttp,services,environment,platform.proxyProtocolEnabled))
                 val core = LoginCoordinator(backend, discovery, platform.waiting, discovery.names().associateWith { it }, settings.confirmationOrigin,
                     settings.login, clock, services, EndObserver { value ->
                         observations.accept("CONNECTION_END", mapOf("status" to value.status.name))
@@ -109,11 +96,10 @@ class GatewayRuntime private constructor(
                 val execution = GatewayExecutionPoller(observed, core, settings.executionWait, settings.executionInterval,
                     settings.executionTimeout, settings.executionBatch)
                 cleanup.addFirst { execution.close() }
-                val scoped=if(environment["LASLOG_SCOPED_END_ENABLED"]=="true")ScopedEndPoller(commands,core,settings.executionInterval,settings.executionTimeout,settings.executionBatch).also{cleanup.addFirst{it.close()}}else null
                 platform.register(owner, core, closures, services, confirmations)
                 discovery.start(core, settings.endpointInterval)
                 return GatewayRuntime(core, platform, confirmations, execution, closures, services,
-                    listOf(serviceHttp, executionHttp, closureHttp), discovery,scoped)
+                    listOf(serviceHttp, executionHttp, closureHttp), discovery, provider.id)
             } catch (failure: Throwable) {
                 cleanup.forEach { action -> try { action() } catch (_: Exception) { } }
                 throw failure
