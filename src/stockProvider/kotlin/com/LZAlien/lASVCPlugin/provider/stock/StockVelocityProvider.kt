@@ -34,18 +34,13 @@ import java.util.UUID
 import java.util.concurrent.*
 import java.util.function.BiConsumer
 
-/** Public Velocity and LimboAPI only. Requires a direct ingress and a controlled plugin set. */
+/** Public Velocity and LimboAPI only. Requires a direct ingress and trusted co-installed plugins. */
 class StockVelocityProvider : GatewayNativeProvider {
     override val id = "velocity-stock-4.1.0"
 
     override fun prepare(proxy: ProxyServer, settings: GatewaySettings,
                          observations: BiConsumer<String, Map<String, Any>>): GatewayPlatform {
         require(settings.waitingServer == null) { "The stock provider uses LimboAPI, not an external waiting server" }
-        // A late event subscriber may override even a denial. Do not infer trust from priority.
-        val allowedPlugins = setOf("velocity", "limboapi", "lasvcplugin")
-        require(proxy.pluginManager.plugins.all { it.description.id in allowedPlugins }) {
-            "Unreviewed plugins in the stock gateway proxy"
-        }
         pin(proxy, "bff15036c6a43f0db66600ee405407aa71e95fbf05d692e35e8ab364c7c9083d")
         val factory = proxy.pluginManager.getPlugin("limboapi").orElseThrow().instance.orElseThrow() as LimboFactory
         pin(factory, "1011bd362a6e9c3de5e6a2d7f8e59065f2c6ee7c99d09318f8dd713e89e01a18")
@@ -94,8 +89,9 @@ private class StockPlatform(
         var releasing = false
     }
 
-    private class Transfer(val target: RegisteredServer, val previous: ServerConnection?) {
+    private class Transfer(val target: RegisteredServer, val previous: ServerConnection?, val previousServer: RegisteredServer?) {
         val settled = CompletableFuture<Boolean>()
+        var connected = false
     }
 
     private inner class Channel(val connection: InboundConnection) : LoginChannel {
@@ -318,7 +314,7 @@ private class StockPlatform(
                 event.player.currentServer.orElse(null) !== previous || !permit.claim(target.serverInfo.name)) {
                 CompletableFuture.completedFuture(false)
             } else {
-                val transfer = Transfer(target, previous)
+                val transfer = Transfer(target, previous, event.previousServer)
                 channel.transfer = transfer
                 transfer.settled.whenCompleteAsync({ _, _ ->
                     if (channel.transfer === transfer) channel.transfer = null
@@ -339,23 +335,58 @@ private class StockPlatform(
         decided
     }
 
+    // On the pinned proxy this event identifies the target before the client transition finishes.
+    @Subscribe(priority = Short.MIN_VALUE)
+    fun connected(event: ServerConnectedEvent): EventTask = event({ event.player.disconnect(unavailable) }) {
+        val player = event.player
+        if (!player.isActive) return@event unit()
+        val channel = players[player]
+        val target = event.server
+        val transfer = approvedArrival(player, channel, target, event.previousServer.orElse(null))
+        if (transfer == null || transfer.connected) rejectArrival(player, channel, target)
+        else transfer.connected = true
+        unit()
+    }
+
     @Subscribe
-    fun arrived(event: ServerPostConnectEvent) = post {
-        val channel = players[event.player] ?: return@post
-        val transfer = channel.transfer ?: return@post
-        val actual = event.player.currentServer.orElse(null)
-        if (actual?.server !== transfer.target || actual === transfer.previous) {
-            channel.disconnect("UNVERIFIED_BACKEND_ARRIVAL")
-            return@post
+    fun arrived(event: ServerPostConnectEvent) {
+        val player = event.player
+        val actual = player.currentServer.orElse(null) ?: return
+        val previous = event.previousServer
+        post {
+            if (!player.isActive || player.currentServer.orElse(null) !== actual) return@post
+            val channel = players[player]
+            val target = actual.server
+            val transfer = approvedArrival(player, channel, target, previous)
+            if (channel == null || transfer == null || !transfer.connected || actual === transfer.previous) {
+                rejectArrival(player, channel, target)
+                return@post
+            }
+            transfer.settled.complete(true)
+            channel.first?.let { first ->
+                // The held stock first-route event can now finish with the already-connected target.
+                // Stock returns ALREADY_CONNECTED without opening another backend socket.
+                first.event.setInitialServer(target)
+                channel.first = null
+                first.completed.complete(Unit)
+            }
         }
-        transfer.settled.complete(true)
-        channel.first?.let { first ->
-            // The held stock first-route event can now finish with the already-connected target.
-            // Stock returns ALREADY_CONNECTED without opening another backend socket.
-            first.event.setInitialServer(transfer.target)
-            channel.first = null
-            first.completed.complete(Unit)
+    }
+
+    private fun approvedArrival(player: Player, channel: Channel?, target: RegisteredServer, previous: RegisteredServer?): Transfer? {
+        val transfer = channel?.transfer ?: return null
+        return transfer.takeIf {
+            channel.isRegistered() && matches(channel, player) && !it.settled.isDone &&
+                it.target === target && it.previousServer === previous && sameTarget(target)
         }
+    }
+
+    private fun rejectArrival(player: Player, channel: Channel?, target: RegisteredServer) {
+        player.disconnect(unavailable)
+        val reason = "UNVERIFIED_BACKEND_ARRIVAL"
+        val name = target.serverInfo.name
+        if (channel == null) observations.accept("STOCK_BACKEND_ARRIVAL_REJECTED", mapOf("target" to name, "reason" to reason))
+        else observe("STOCK_BACKEND_ARRIVAL_REJECTED", channel, "target" to name, "reason" to reason)
     }
 
     @Subscribe(priority = Short.MAX_VALUE)
