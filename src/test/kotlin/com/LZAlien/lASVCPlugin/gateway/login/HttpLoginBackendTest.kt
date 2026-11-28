@@ -176,12 +176,25 @@ class HttpLoginBackendTest {
             assertFailure("INVALID_BACKEND_RESPONSE") { backend.issueChallenge(ChallengeRequest(UUID.randomUUID(), connection, null)).toCompletableFuture().get(3, TimeUnit.SECONDS) }
         }
     }
-    @Test fun `expired state and unsafe credential URI configuration cannot pass as a live connection`() {
+    @Test fun `expired pending state and unsafe credential URI configuration are rejected`() {
         response = { _, envelope -> envelope.getAsJsonObject("data").addProperty("expiresAt", now.minusSeconds(1).toString()); 200 to envelope.toString().toByteArray() }
         assertFailure("INVALID_BACKEND_RESPONSE") { backend.readConnection(ConnectionRead(UUID.randomUUID(), connection)).toCompletableFuture().get(3, TimeUnit.SECONDS) }
         assertThrows(IllegalArgumentException::class.java) { GatewayServiceCredential(token + "\r\nOther: value") }
         assertThrows(IllegalArgumentException::class.java) { HttpLoginBackend(URI.create("https://user:pass@example.org/api/"), GatewayServiceCredential(token), transport, clock) }
         assertThrows(IllegalArgumentException::class.java) { HttpLoginBackend(URI.create("http://example.org/api/"), GatewayServiceCredential(token), transport, clock) }
+    }
+    @Test fun `confirmed connection state remains valid after its pending deadline`() {
+        response = { _, envelope ->
+            envelope.getAsJsonObject("data").apply {
+                addProperty("state", "IDENTITY_CONFIRMED")
+                addProperty("offlineSessionReady", true)
+                addProperty("expiresAt", now.minusSeconds(1).toString())
+            }
+            200 to envelope.toString().toByteArray()
+        }
+        val state = backend.readConnection(ConnectionRead(UUID.randomUUID(), connection)).toCompletableFuture().get(3, TimeUnit.SECONDS)
+        assertEquals(RemoteConnectionState.IDENTITY_CONFIRMED, state.state)
+        assertEquals(true, state.offlineSessionReady)
     }
     private fun handle(exchange: HttpExchange) {
         val path = exchange.requestURI.path; paths.add(path)

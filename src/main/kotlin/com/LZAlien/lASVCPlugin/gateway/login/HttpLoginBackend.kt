@@ -79,7 +79,8 @@ class HttpLoginBackend(
         operation(data, request.operationId)
         if (id(data, "connectionId") != request.connectionId) invalid()
         val state = RemoteConnectionState.valueOf(text(data, "state"))
-        if (state != RemoteConnectionState.ENDED && !clock.instant().isBefore(instant(data, "expiresAt"))) invalid()
+        val pendingDeadline = instant(data, "expiresAt")
+        if (state == RemoteConnectionState.AWAITING_CONFIRMATION && !clock.instant().isBefore(pendingDeadline)) invalid()
         ConnectionState(request.operationId, request.connectionId, uuid(data, "nativeHandle"), version(data, "stateVersion"), state, boolean(data, "offlineSessionReady"))
     }
     override fun endConnection(request: EndConnectionRequest): CompletionStage<Unit> {
