@@ -30,6 +30,7 @@ import java.util.HexFormat
 import java.util.IdentityHashMap
 import java.time.Duration
 import java.time.Instant
+import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.*
 import java.util.function.BiConsumer
@@ -104,6 +105,7 @@ private class StockPlatform(
         var claimed = false
         var removed = false
         var first: FirstRoute? = null
+        var initialTarget: RegisteredServer? = null
         var transfer: Transfer? = null
         var expiry: ScheduledFuture<*>? = null
         override fun claimLogin(): Boolean {
@@ -232,7 +234,10 @@ private class StockPlatform(
         channel.expiry?.cancel(false)
         core.snapshot(channel).thenComposeAsync({ view ->
             when (view.phase) {
-                LoginPhase.IDENTITY_CONFIRMED -> unit()
+                LoginPhase.IDENTITY_CONFIRMED -> {
+                    channel.initialTarget = event.initialServer.orElse(null)
+                    unit()
+                }
                 LoginPhase.WAITING_CONFIRMATION -> {
                     if (channel.first != null || event.initialServer.isEmpty) throw LoginFailure("INITIAL_SERVER_UNAVAILABLE")
                     val first = FirstRoute(event)
@@ -288,6 +293,7 @@ private class StockPlatform(
         }
         // Target-directed exit restores the LimboAPI pipeline and fires a normal ServerPreConnectEvent.
         first.releasing = true
+        channel.initialTarget = target
         limboPlayer.disconnect(target)
     }
 
@@ -295,6 +301,8 @@ private class StockPlatform(
     fun transfer(event: ServerPreConnectEvent): EventTask = event({ deny(event) }) {
         val channel = players[event.player] ?: throw LoginFailure("UNASSOCIATED_PLAYER")
         val target = event.result.server.orElse(null)
+        val initial = channel.initialTarget
+        channel.initialTarget = null
         if (!channel.isRegistered() || !channel.isActive() || !matches(channel, event.player) || channel.first?.releasing == false ||
             target == null || !sameTarget(target)) {
             if (channel.transfer == null) core.invalidate(channel)
@@ -308,30 +316,77 @@ private class StockPlatform(
         }
         val previous = event.player.currentServer.orElse(null)
         val decided = CompletableFuture<Unit>()
-        core.admitTarget(channel, target.serverInfo.name) { permit ->
-            if (channel.transfer != null || event.result.server.orElse(null) !== target || !sameTarget(target) ||
-                event.player.currentServer.orElse(null) !== previous || !permit.claim(target.serverInfo.name)) {
-                CompletableFuture.completedFuture(false)
-            } else {
-                val transfer = Transfer(target, previous, event.previousServer)
-                channel.transfer = transfer
-                transfer.settled.whenCompleteAsync({ _, _ ->
-                    if (channel.transfer === transfer) channel.transfer = null
-                }, serial)
-                decided.complete(Unit)
-                transfer.settled
+        val canFallback = previous == null && event.previousServer == null &&
+            target === initial && event.originalServer === target
+        val deadline = if (canFallback) System.nanoTime() + settings.login.transferTimeout.toNanos() else 0L
+        var alternatives: ListIterator<String>? = null
+        var tried: MutableSet<String>? = null
+
+        fun nextAlternative(): RegisteredServer? {
+            val candidates = alternatives ?: initialAlternatives(event.player, target).also { alternatives = it }
+            val visited = tried ?: hashSetOf(target.serverInfo.name.lowercase(Locale.ROOT)).also { tried = it }
+            while (candidates.hasNext()) {
+                val name = candidates.next()
+                if (visited.add(name.lowercase(Locale.ROOT))) {
+                    proxy.getServer(name).orElse(null)?.let { return it }
+                }
             }
-        }.whenCompleteAsync({ result, failure ->
-            if (!decided.isDone) {
+            return null
+        }
+
+        fun currentAttempt() = !decided.isDone && channel.transfer == null && channel.isActive() &&
+            channel.isRegistered() && matches(channel, event.player) && event.result.server.orElse(null) === target &&
+            sameTarget(target) && event.player.currentServer.orElse(null) === previous
+
+        fun attempt(candidate: RegisteredServer) {
+            core.admitTarget(channel, candidate.serverInfo.name) { permit ->
+                if (!currentAttempt() ||
+                    (candidate !== target && (!sameTarget(candidate) || System.nanoTime() - deadline >= 0)) ||
+                    !permit.claim(candidate.serverInfo.name)) {
+                    CompletableFuture.completedFuture(false)
+                } else {
+                    val transfer = Transfer(candidate, previous, event.previousServer)
+                    channel.transfer = transfer
+                    transfer.settled.whenCompleteAsync({ _, _ ->
+                        if (channel.transfer === transfer) channel.transfer = null
+                    }, serial)
+                    // Velocity uses the final event result directly; it does not re-fire preconnect for this replacement.
+                    if (candidate !== target) event.result = ServerPreConnectEvent.ServerResult.allowed(candidate)
+                    decided.complete(Unit)
+                    transfer.settled
+                }
+            }.whenCompleteAsync({ result, failure ->
+                observe("STOCK_TARGET_RESULT", channel, "target" to candidate.serverInfo.name,
+                    "disposition" to (if (failure == null) result.disposition else "UNCONFIRMED"))
+                if (decided.isDone) return@whenCompleteAsync
+                if (canFallback && failure == null && result.disposition == "DENIED" && result.reasonCode == "SERVER_BANNED" &&
+                    currentAttempt() && System.nanoTime() - deadline < 0) {
+                    val next = nextAlternative()
+                    if (next != null) {
+                        attempt(next)
+                        return@whenCompleteAsync
+                    }
+                }
                 deny(event)
                 if (channel.currentBackend() == null) channel.disconnect("INITIAL_ADMISSION_DENIED")
                 else if (channel.isActive()) channel.player?.sendMessage(unavailable)
                 decided.complete(Unit)
+            }, serial).exceptionally { failure ->
+                decided.completeExceptionally(failure)
+                null
             }
-            observe("STOCK_TARGET_RESULT", channel, "target" to target.serverInfo.name,
-                "disposition" to (if (failure == null) result.disposition else "UNCONFIRMED"))
-        }, serial)
+        }
+
+        attempt(target)
         decided
+    }
+
+    private fun initialAlternatives(player: Player, initial: RegisteredServer): ListIterator<String> {
+        val config = proxy.configuration
+        val host = player.virtualHost.orElse(null)?.hostString?.lowercase(Locale.ROOT)
+        val order = host?.let { config.forcedHosts[it] }?.takeIf { it.isNotEmpty() } ?: config.attemptConnectionOrder
+        val position = order.indexOfFirst { it.equals(initial.serverInfo.name, ignoreCase = true) }
+        return order.listIterator(if (position < 0) order.size else position + 1)
     }
 
     // On the pinned proxy this event identifies the target before the client transition finishes.

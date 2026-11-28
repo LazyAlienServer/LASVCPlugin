@@ -10,6 +10,8 @@
 4. 玩家需要确认时，在 Limbo 中打开网页链接；确认后不重连，选择的目标仍逐次查 LASLOG。已有权威名字路由继续有效；没发 UUID、没有既有路由时，官方资料明确存在才尝试正版认证，明确不存在才走离线并做网页确认。查询失败不等于不存在。原版提供者不根据早期断开推断失败原因，不开启五分钟自动离线重试。
 5. `ServerPreConnectEvent` 检查当次目标，正常拒 B 保留健康的 A。`ServerConnectedEvent` 核对当前玩家连接、放行目标和原服关联，缺失或不符即断开；`ServerPostConnectEvent` 只将同一次已核对的到服记为成功。这是兜底，不是 socket 前关口：此时目标服已连接，原服可能已离开，不能承诺回到 A，也不能隔离恶意的同进程插件。记录关联的到服和代理断开观察，早期不可关联的关闭仍为未知；不把数据库 END、等待服退出或已发断开命令当回执。专用 Paper 等候、限定范围 END 和原始入站地址上报不在原版路径；不要设置 `LASLOG_SCOPED_END_ENABLED=true` 或 `LASLOG_SOURCE_PROVENANCE`。
 
+首次自动选服时，只在 LASLOG 明确返回 `SERVER_BANNED` 后检查同一入口的后续候选。候选顺序来自 Velocity 的公开配置接口：匹配的 `[forced-hosts]` 优先，否则使用 `[servers]` 的 `try`，例如 `try = ["test-a", "test-b"]`。仅在候选独立获准后替换本次目标，未获准的服务器不会收到后端连接。查不到可用候选、身份未确认、其他拒绝或 LASLOG 不可用时仍拒绝入服。不要在 `gateway.properties` 重复配置候选，也不要依赖手动 `/server` 触发回退。
+
 ## 运行与验证边界
 
 浏览器确认只验证当前连接，不授入服权限。使用 Velocity 允许的 `/server` 发起转服；身份命令仍为 `/laslog link retry` 和 `/laslog link replace`。LASLOG 失联时保留已建立的健康游戏连接，拒绝依赖当前权威的新入服和转服。配置不支持热重载。
