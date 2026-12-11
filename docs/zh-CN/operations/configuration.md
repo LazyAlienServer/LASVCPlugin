@@ -4,7 +4,7 @@
 
 ## 官方 Velocity 联调
 
-1. 使用官方 Velocity 4.1.0 build 22。在 `plugins/` 安装 `LASVCPlugin-1.0-SNAPSHOT-stock-all.jar` 和固定 LimboAPI。LASVCPlugin 不按其他插件名称阻止启动；只部署可信且已验证不会改写身份或准入决定的组合，不装会接管同一登录流程的 LimboAuth。`velocity.toml` 指定 modern forwarding 和实际 `try` 目标，禁用 HAProxy PROXY；客户端直连，不在 Velocity 前加 Minecraft 转译。未经验证的代理端 Via 组合不视为已支持。
+1. 使用官方 Velocity 4.1.0 build 22。在 `plugins/` 安装 `LASVCPlugin-1.0.0-activity.1-stock-all.jar` 和固定 LimboAPI。LASVCPlugin 不按其他插件名称阻止启动；只部署可信且已验证不会改写身份或准入决定的组合，不装会接管同一登录流程的 LimboAuth。`velocity.toml` 指定 modern forwarding 和实际 `try` 目标，禁用 HAProxy PROXY；客户端直连，不在 Velocity 前加 Minecraft 转译。未经验证的代理端 Via 组合不视为已支持。
 2. 在 `plugins/limboapi/config.yml` 的 `main` 下配置 `pre-limbo-profile-request-plugins: ['lasvcplugin']`，让插件取得 Limbo 创建玩家前的官方 Profile 事件。缺少此设置时关联失败，新登录拒绝，而不是按名字猜关联。联调客户端用 1.18.2；配置对应的 Limbo 准备范围。
 3. 在 LASLOG 登记网关，凭据用子进程环境变量交付；复制[配置样例](../../../config/gateway.properties.example)并填写具体值，设 `login-ingress=direct`，不设置 `waiting-server`。从旧包升级时，换 `stock-all.jar` 的同时删掉旧的 `provider` 行；新版直接使用包内唯一适配器，保留旧行会被视为未知配置。预建受保护的 journal。用 JDK 25 `java -jar <官方代理 JAR>`；不使用实验 JVM 开关。启动后在 LASLOG 对发现的游戏端点明确绑定。
 4. 玩家需要确认时，在 Limbo 中打开网页链接；确认后不重连，选择的目标仍逐次查 LASLOG。已有权威名字路由继续有效；没发 UUID、没有既有路由时，官方资料明确存在才尝试正版认证，明确不存在才走离线并做网页确认。查询失败不等于不存在。原版提供者不根据早期断开推断失败原因，不开启五分钟自动离线重试。

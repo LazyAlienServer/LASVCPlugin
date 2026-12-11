@@ -19,7 +19,7 @@
 .\gradlew.bat build --no-daemon --console=plain
 ```
 
-Unix 使用 `sh ./gradlew`。依赖已解析时可加 `--offline`。标准构建不启动代理、不需要 Limbo 输入，生成普通 `LASVCPlugin-1.0-SNAPSHOT.jar` 和 `LASVCPlugin-1.0-SNAPSHOT-all.jar`，两者均不含运行提供者。`runVelocity` 会启动代理，不是常规构建或正式网关验收。
+Unix 使用 `sh ./gradlew`。依赖已解析时可加 `--offline`。标准构建不启动代理、不需要 Limbo 输入，生成普通 `LASVCPlugin-1.0.0-activity.1.jar` 和 `LASVCPlugin-1.0.0-activity.1-all.jar`，两者均不含运行提供者。`runVelocity` 会启动代理，不是常规构建或正式网关验收。
 
 ## 官方 Velocity 配套构建
 
@@ -29,7 +29,7 @@ Unix 使用 `sh ./gradlew`。依赖已解析时可加 `--offline`。标准构建
 .\gradlew.bat stockProviderJar --offline --no-daemon --console=plain
 ```
 
-把 `build/libs/LASVCPlugin-1.0-SNAPSHOT-stock-all.jar` 和上述 LimboAPI 安装到官方 Velocity **4.1.0 build 22**（SHA-256 `bff15036c6a43f0db66600ee405407aa71e95fbf05d692e35e8ab364c7c9083d`）。不编译、重打包或补丁 Velocity。启动步骤及限制见[官方 Velocity 联调](../operations/configuration.md#官方-velocity-联调)。
+把 `build/libs/LASVCPlugin-1.0.0-activity.1-stock-all.jar` 和上述 LimboAPI 安装到官方 Velocity **4.1.0 build 22**（SHA-256 `bff15036c6a43f0db66600ee405407aa71e95fbf05d692e35e8ab364c7c9083d`）。不编译、重打包或补丁 Velocity。启动步骤及限制见[官方 Velocity 联调](../operations/configuration.md#官方-velocity-联调)。
 
 ## 隔离验证
 

@@ -17,7 +17,7 @@ python tools/stock-flow/prepare_paper_client.py
 .\gradlew.bat stockProviderJar paperObserverJar --offline --no-daemon --console=plain
 ```
 
-Paper API 准备脚本下载或核对 `build/stock-flow/paper-api/paper-api-26.2.build.92-stable.jar`。客户端脚本要求 PATH 中有 npm，按 `tools/stock-flow/paper-client/package-lock.json` 安装至 `build/stock-flow/paper-client/node_modules`。`paperObserverJar` 生成 `build/libs/LASVCPlugin-1.0-SNAPSHOT-paper-observer.jar`，只装在此次隔离运行的 Paper 中；它记录 `LASLOG_STOCK_PAPER_JOIN`，向已到服的客户端发送 `LASLOG_STOCK_PAPER_READY`，不授予准入。代理包是另一个产物 `build/libs/LASVCPlugin-1.0-SNAPSHOT-stock-all.jar`。
+Paper API 准备脚本下载或核对 `build/stock-flow/paper-api/paper-api-26.2.build.92-stable.jar`。客户端脚本要求 PATH 中有 npm，按 `tools/stock-flow/paper-client/package-lock.json` 安装至 `build/stock-flow/paper-client/node_modules`。`paperObserverJar` 生成 `build/libs/LASVCPlugin-1.0.0-activity.1-paper-observer.jar`，只装在此次隔离运行的 Paper 中；它记录 `LASLOG_STOCK_PAPER_JOIN`，向已到服的客户端发送 `LASLOG_STOCK_PAPER_READY`，不授予准入。代理包是另一个产物 `build/libs/LASVCPlugin-1.0.0-activity.1-stock-all.jar`。
 
 ## 从 LASLOG 执行
 

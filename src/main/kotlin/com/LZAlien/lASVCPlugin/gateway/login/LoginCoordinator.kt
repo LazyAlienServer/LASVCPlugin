@@ -31,6 +31,8 @@ class LoginCoordinator(
     private val sessions = mutableMapOf<UUID, Session>()
     private val channels = IdentityHashMap<LoginChannel, UUID>()
     private val stopping = AtomicBoolean()
+    @Volatile internal var activityRevision = 0L
+        private set
 
     private class Session(val channel: LoginChannel, val hello: LoginHello) {
         val ended = AtomicBoolean()
@@ -67,7 +69,7 @@ class LoginCoordinator(
         var activeArrivalSequence: Long? = null
         val resolvedTargets = mutableMapOf<String, String>()
     }
-    private data class NativeTransfer(val version: Long, val permit: TransferPermit, val businessTarget: String)
+    private data class NativeTransfer(val version: Long, val permit: TransferPermit, val businessTarget: String, val targetKey: String)
 
     init {
         require(targets.keys.all { it.isNotBlank() } && targets.values.all(::opaque))
@@ -324,7 +326,7 @@ class LoginCoordinator(
                                 && executionVersion >= (context.targetFloors[businessTarget] ?: 0L) && decision.stillCurrent()
                         }
                         val previousBackend = channel.currentBackend()
-                        val work = NativeTransfer(executionVersion, permit, businessTarget)
+                        val work = NativeTransfer(executionVersion, permit, businessTarget, targetKey)
                         context.nativeTransfers.add(work)
                         val native = try { attempt.authorize(permit) } catch (failure: Exception) { context.nativeTransfers.remove(work); throw failure }
                         bounded(context, native, timeout = limits.transferTimeout).handleAsync({ arrived, failure ->
@@ -352,6 +354,7 @@ class LoginCoordinator(
                                 context.activeBusinessTarget = businessTarget
                                 context.activeTransfer = transfer
                                 context.activeArrivalSequence = sequence
+                                synchronized(lock) { activityRevision++ }
                                 context.waitingEntered = false
                                 context.waitingEntry = null
                                 context.waitingDeadline = null
@@ -445,6 +448,38 @@ class LoginCoordinator(
         return run(context, fatal = false) { done(view(context)) }
     }
 
+    /** Only owners may attest current gameplay; an unverified backend invalidates the entire snapshot. */
+    internal fun activitySnapshot(): CompletableFuture<ActivitySnapshot> {
+        val (revision, tracked) = synchronized(lock) { activityRevision to sessions.values.toList() }
+        val observations = tracked.map { context ->
+            val observed = CompletableFuture<ActivityArrival?>()
+            dispatch(context, observed) {
+                val channel = context.channel
+                val actual = if (!context.ended.get() && channel.isActive()) channel.currentBackend() else null
+                val arrival = if (actual == null) null else {
+                    if (context.nativeTransfers.any { it.targetKey == actual && it.permit.wasClaimed() }) {
+                        reject("ACTIVITY_ARRIVAL_UNSETTLED")
+                    }
+                    if (!channel.isRegistered() || context.phase != LoginPhase.IDENTITY_CONFIRMED || actual != context.activeTarget) {
+                        reject("ACTIVITY_BACKEND_UNVERIFIED")
+                    }
+                    ActivityArrival(
+                        UUID.fromString(context.registered?.connectionId ?: reject("ACTIVITY_BACKEND_UNVERIFIED")),
+                        UUID.fromString(context.activeBusinessTarget ?: reject("ACTIVITY_BACKEND_UNVERIFIED")),
+                        context.activeTransfer ?: reject("ACTIVITY_BACKEND_UNVERIFIED"),
+                        context.activeArrivalSequence ?: reject("ACTIVITY_BACKEND_UNVERIFIED"),
+                    )
+                }
+                observed.complete(arrival)
+            }
+            observed
+        }
+        return CompletableFuture.allOf(*observations.toTypedArray()).thenApply {
+            if (stopping.get() || activityRevision != revision) reject("ACTIVITY_SNAPSHOT_SUPERSEDED")
+            ActivitySnapshot(revision, observations.mapNotNull { it.join() })
+        }
+    }
+
     /** Invoke before stopping native owner executors/transport; a single unknown end does not skip other local closures. */
     fun shutdown(): CompletionStage<List<EndStatus>> {
         val activeChannels = synchronized(lock) {
@@ -535,7 +570,7 @@ class LoginCoordinator(
     private fun liveUntil(expiry: Instant, reason: String) { if (!clock.instant().isBefore(expiry)) reject(reason) }
     private fun find(channel: LoginChannel): Session? = synchronized(lock) { sessions[channels[channel]]?.takeIf { it.channel === channel } }
     private fun detach(context: Session) = synchronized(lock) {
-        if (sessions[context.channel.nativeHandle] === context) sessions.remove(context.channel.nativeHandle)
+        if (sessions.remove(context.channel.nativeHandle, context)) activityRevision++
         channels.remove(context.channel)
     }
 

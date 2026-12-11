@@ -15,7 +15,7 @@ plugins {
 }
 
 group = "com.LZAlien"
-version = "1.0-SNAPSHOT"
+version = "1.0.0-activity.1"
 
 // Use the same pinned release for compilation, annotation processing and local runs.
 val velocityApiVersion = providers.gradleProperty("velocityVersion").get()
@@ -83,6 +83,11 @@ val verifyPaperObserverInputs = tasks.register("verifyPaperObserverInputs") {
     }
 }
 tasks.named(paperObserver.compileJavaTaskName) { dependsOn(verifyPaperObserverInputs) }
+tasks.named<ProcessResources>(paperObserver.processResourcesTaskName) {
+    val pluginVersion = project.version.toString()
+    inputs.property("version", pluginVersion)
+    filesMatching("paper-plugin.yml") { expand("version" to pluginVersion) }
+}
 tasks.register<Jar>("paperObserverJar") {
     description = "Build the isolated stock-flow Paper join observer"
     group = "verification"

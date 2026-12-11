@@ -17,12 +17,14 @@ class GatewayRuntime private constructor(
     private val closures: DurableNativeClosureLifecycle, private val services: ThreadPoolExecutor,
     private val transports: List<GatewayHttpTransport>,
     private val discovery: GatewayEndpointDiscovery,
+    private val activity: ActivityPublisher,
     internal val providerId: String,
 ) {
     private val closing = AtomicBoolean()
     private val stopped = CompletableFuture<Unit>()
     fun shutdown(): CompletionStage<Unit> {
         if (!closing.compareAndSet(false, true)) return stopped
+        activity.close()
         discovery.close(); confirmations.close(); execution.close()
         core.shutdown().handle { _, failure -> failure }.thenCompose { first ->
             platform.drainNativeEnds().handle { _, failure -> first ?: failure }
@@ -98,8 +100,12 @@ class GatewayRuntime private constructor(
                 cleanup.addFirst { execution.close() }
                 platform.register(owner, core, closures, services, confirmations)
                 discovery.start(core, settings.endpointInterval)
+                val activityHttp = GatewayHttpTransport(settings.httpTimeout, 65_536)
+                val activity = ActivityPublisher(core, HttpLoginBackend(settings.backend, credential, activityHttp, clock), activityHttp)
+                cleanup.addFirst { activity.close() }
+                activity.start()
                 return GatewayRuntime(core, platform, confirmations, execution, closures, services,
-                    listOf(serviceHttp, executionHttp, closureHttp), discovery, provider.id)
+                    listOf(serviceHttp, executionHttp, closureHttp), discovery, activity, provider.id)
             } catch (failure: Throwable) {
                 cleanup.forEach { action -> try { action() } catch (_: Exception) { } }
                 throw failure

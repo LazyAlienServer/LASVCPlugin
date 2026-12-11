@@ -212,6 +212,22 @@ class HttpLoginBackend(
             }
         }
 
+    internal fun acquireActivity(): CompletableFuture<ActivitySession> = activityPost("session", "{}") { data ->
+        val interval = number(data, "heartbeatSeconds")
+        if (interval !in 30..60) invalid()
+        ActivitySession(uuid(data, "generation"), interval.toInt(), uuid(data, "freshnessToken"))
+    }
+
+    internal fun publishActivity(body: String): CompletableFuture<UUID> = activityPost("heartbeat", body) { data ->
+        uuid(data, "freshnessToken")
+    }
+
+    private fun <T> activityPost(path: String, body: String, decode: (JsonObject) -> T): CompletableFuture<T> =
+        transport.postJson(base.resolve("activity/$path"), body, headers).thenApply { response ->
+            if (response.statusCode() != 200) throw ActivityHttpStatus(response.statusCode())
+            decodeResponse(response, 200, decode)
+        }
+
     private fun readScopedAbsence(response: HttpResponse<String>): ScopedEndRead.Absent {
         try {
             val mediaType = response.headers().allValues("Content-Type").singleOrNull()?.substringBefore(';')?.trim()
