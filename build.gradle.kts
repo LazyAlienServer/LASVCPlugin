@@ -1,9 +1,11 @@
+import groovy.json.JsonSlurper
 import org.jetbrains.gradle.ext.settings
 import org.jetbrains.gradle.ext.taskTriggers
 import java.io.OutputStream
 import java.security.DigestInputStream
 import java.security.MessageDigest
 import java.util.HexFormat
+import java.util.zip.ZipFile
 
 plugins {
     kotlin("jvm") version "2.4.20"
@@ -39,26 +41,94 @@ dependencies {
 }
 
 val limboReference = layout.projectDirectory.file("ref/limboapi-1.1.27-SNAPSHOT.jar")
+val limboSha256 = "1011bd362a6e9c3de5e6a2d7f8e59065f2c6ee7c99d09318f8dd713e89e01a18"
+val mainOutput = sourceSets.main.get().output
 val stockProvider = sourceSets.create("stockProvider") {
-    compileClasspath += sourceSets.main.get().output + sourceSets.main.get().compileClasspath +
+    compileClasspath += mainOutput + sourceSets.main.get().compileClasspath +
         configurations.runtimeClasspath.get() + files(limboReference)
 }
 val verifyStockProviderInput = tasks.register("verifyStockProviderInput") {
+    group = "verification"
+    description = "Check the reviewed LimboAPI reference before compiling stock"
     doLast {
         val jar = limboReference.asFile
-        check(jar.isFile && HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(jar.readBytes())) ==
-            "1011bd362a6e9c3de5e6a2d7f8e59065f2c6ee7c99d09318f8dd713e89e01a18") { "Missing or changed LimboAPI stock reference" }
+        check(jar.isFile) { "Missing ${jar.name} in ref/; see docs/zh-CN/development/build.md" }
+        val digest = MessageDigest.getInstance("SHA-256")
+        DigestInputStream(jar.inputStream(), digest).use { it.transferTo(OutputStream.nullOutputStream()) }
+        check(HexFormat.of().formatHex(digest.digest()) == limboSha256) { "Changed LimboAPI stock reference: $jar" }
     }
 }
 tasks.named("compileStockProviderKotlin") { dependsOn(verifyStockProviderInput, tasks.named("classes")) }
-tasks.register<com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar>("stockProviderJar") {
+val stockProviderJar = tasks.register<com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar>("stockProviderJar") {
     group = "build"
     description = "Build LASVCPlugin for official Velocity and the pinned LimboAPI"
     archiveClassifier.set("stock-all")
-    from(sourceSets.main.get().output, stockProvider.output)
+    isPreserveFileTimestamps = false
+    isReproducibleFileOrder = true
+    from(mainOutput, stockProvider.output)
     configurations = listOf(project.configurations.runtimeClasspath.get())
     relocate("com.google.gson", "com.LZAlien.lASVCPlugin.libs.gson")
     mergeServiceFiles()
+}
+val stockArchive = stockProviderJar.flatMap { it.archiveFile }
+tasks.register("verifyStockProviderJar") {
+    group = "verification"
+    description = "Build and verify the stock deployment archive without starting Velocity"
+    val stockClasses = files(mainOutput.classesDirs, stockProvider.output.classesDirs)
+    inputs.file(stockArchive)
+    inputs.files(stockClasses)
+    doLast {
+        val pluginClass = "com.LZAlien.lASVCPlugin.LASVCPlugin"
+        val providerClass = "com.LZAlien.lASVCPlugin.provider.stock.StockVelocityProvider"
+        val providerService = "META-INF/services/com.LZAlien.lASVCPlugin.gateway.runtime.GatewayNativeProvider"
+        val projectClasses = stockClasses.asFileTree.matching { include("**/*.class") }
+        val allowedClasses = mutableSetOf<String>()
+        projectClasses.visit { if (!isDirectory) allowedClasses.add(relativePath.pathString) }
+        val libraryPackages = listOf(
+            "kotlin/",
+            "com/LZAlien/lASVCPlugin/libs/gson/",
+            "com/google/errorprone/annotations/",
+            "org/intellij/lang/annotations/",
+            "org/jetbrains/annotations/",
+        )
+        ZipFile(stockArchive.get().asFile).use { jar ->
+            val files = jar.entries().asSequence().filterNot { it.isDirectory }.map { it.name }.toList()
+            val entries = files.toSet()
+            check(entries.size == files.size) { "Stock archive contains duplicate entries" }
+            check(files.filter { it.startsWith("META-INF/services/") } == listOf(providerService)) {
+                "Stock archive must declare only the GatewayNativeProvider service"
+            }
+            val providers = jar.getInputStream(jar.getEntry(providerService)).bufferedReader().useLines { lines ->
+                lines.map { it.substringBefore('#').trim() }.filter { it.isNotEmpty() }.toList()
+            }
+            check(providers == listOf(providerClass)) { "Expected exactly one stock gateway provider; found $providers" }
+            for (className in listOf(pluginClass, providerClass)) {
+                check("${className.replace('.', '/')}.class" in entries) { "Missing stock class: $className" }
+            }
+            check("velocity-plugin.json" in entries) { "Missing Velocity plugin descriptor" }
+            val descriptor = jar.getInputStream(jar.getEntry("velocity-plugin.json")).bufferedReader().use {
+                JsonSlurper().parse(it) as Map<*, *>
+            }
+            check(descriptor["id"] == "lasvcplugin" && descriptor["main"] == pluginClass) {
+                "Invalid Velocity plugin entry point"
+            }
+            check(descriptor["dependencies"] == listOf(mapOf("id" to "limboapi", "optional" to true))) {
+                "Stock must use an external, optional runtime LimboAPI"
+            }
+            val foreignDescriptors = setOf("paper-plugin.yml", "plugin.yml")
+            check(entries.none { it.substringAfterLast('/') in foreignDescriptors }) {
+                "Stock archive must not contain another platform's plugin descriptor"
+            }
+            check(entries.none { it.endsWith(".jar", ignoreCase = true) }) {
+                "Stock archive must not contain nested JARs"
+            }
+            val unexpected = files.filter { entry ->
+                entry.endsWith(".class") && entry !in allowedClasses &&
+                    entry != "META-INF/versions/9/module-info.class" && libraryPackages.none { entry.startsWith(it) }
+            }
+            check(unexpected.isEmpty()) { "Unexpected classes in stock archive: ${unexpected.take(10)}" }
+        }
+    }
 }
 
 // The stock-flow observer is a standalone Paper plugin, not part of either Velocity JAR.
