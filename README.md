@@ -1,22 +1,14 @@
 # LASVCPlugin
 
-LASVCPlugin 将 Velocity 接入 LAS LOG，负责 Minecraft 登录、当前连接的浏览器身份确认、目标准入和连接关闭。插件从 `plugins/lasvcplugin/gateway.properties` 读取配置；旧 `PlayerAuthURL` 不再支持。
+LASVCPlugin 将 Velocity 接入 LASLOG：验证当前 Minecraft 连接的身份，为每次目标请求检查准入，并报告可核实的连接与到服状态。浏览器确认不授予游戏服访问资格。
 
-## 构建
+| 你的任务 | 从哪里开始 |
+| --- | --- |
+| **玩家**：登录、浏览器确认、选择游戏服 | [玩家指南](docs/zh-CN/README.md#登录与选服) |
+| **服务器管理员**：管理游戏服、登记网关与绑定端点 | [服务端与 LASLOG 管理入口](docs/zh-CN/README.md#登记与绑定) |
+| **代理运维**：选择和安装制品、配置等候、隔离验收 | [配置和运行](docs/zh-CN/operations/configuration.md) · [固定版本和构建输入](docs/zh-CN/development/build.md#官方-velocity-配套构建) |
+| **开发者**：定位源码、按规范改代码、跑针对性测试 | [开发说明](docs/zh-CN/development/build.md) · [本地验证](docs/zh-CN/verification/login-core.md) |
 
-在插件根目录使用 JDK 25 和仓库自带的 Gradle Wrapper：
+在插件根目录使用 JDK 25 执行 `./gradlew build --no-daemon --console=plain`（Windows：`.\gradlew.bat`）。标准构建不需要 LimboAPI，也不启动代理；普通 JAR 和 `-all.jar` 不含运行提供者。官方 Velocity **4.1.0 build 22** 只安装经 `verifyStockProviderJar` 检查的 `-stock-all.jar`。默认 Limbo 等候另装固定 LimboAPI，不装 LimboAuth；也可明确选择专用等候后端。
 
-```powershell
-.\gradlew.bat build --no-daemon --console=plain
-```
-
-标准构建不启动代理。当前配套插件仅用于官方 Velocity 4.1.0 build 22：用 `stockProviderJar` 生成 `-stock-all.jar`。默认等候方式另装固定 LimboAPI，不装 LimboAuth；显式设置 `waiting-server` 则使用专用后端。普通 JAR 不含提供者。
-
-## 文档
-
-- [中文指南](docs/README.md)
-- [源码目录与官方 Velocity 配套构建](docs/zh-CN/development/build.md)
-- [配置和运行](docs/zh-CN/operations/configuration.md)及[配置样例](config/gateway.properties.example)
-- [官方 Velocity／LASLOG 隔离联调](docs/zh-CN/verification/laslog-integration.md)
-
-本地联调不等于生产放行。见[运行说明](docs/zh-CN/operations/configuration.md)；定制代理和旧探针只在 [Git 历史](docs/zh-CN/verification/protocol-probes.md)中复现。
+[文档索引](docs/README.md)区分构建检查、[隔离组件联调](docs/zh-CN/verification/laslog-integration.md)和[历史复现](docs/zh-CN/verification/protocol-probes.md)。任何一项都不替代生产验收。
