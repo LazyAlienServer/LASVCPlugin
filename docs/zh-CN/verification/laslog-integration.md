@@ -37,4 +37,4 @@ Paper API 准备脚本下载或核对 `build/stock-flow/paper-api/paper-api-26.2
 | `LASLOG_STOCK_PAPER_CACHE_MANIFEST_SHA256` | 上述清单的 SHA-256。 |
 | `LASLOG_STOCK_ACCEPT_PAPER_EULA` | 阅读并接受 [Minecraft EULA](https://aka.ms/MinecraftEULA) 后，显式设为 `true`；仅用于此次一次性 Paper 运行。 |
 
-浏览器确认、目标授权、Paper 到服及客户端可用分别取证。结论只覆盖实际通过的隔离场景，不替代[官方版运行限制](../operations/configuration.md)。历史定制代理和旧矩阵见 [Git 历史复现](protocol-probes.md)。
+上述脚本验证默认 Limbo 路径，不会把结果算作专用后端等候的证据。验证专用后端时，在独立回环环境增加只用于等候的转发后端，按[配置说明](../operations/configuration.md)显式选择。分别检查：精确注册名，错误值及不可达时无回退；实际到等候服后才收到链接，端点库存与活动无等待记录，确认前 `/server` 不到游戏服；确认后原连接不自动转服，新请求按当次目标独立准入，拒 B 保留 A；等待后端断开不触发游戏回退，客户端断开后的迟到响应不得入服。浏览器确认、目标授权、后端到服及客户端可用分别取证；结论不替代生产验收。历史定制代理和旧矩阵见 [Git 历史复现](protocol-probes.md)。

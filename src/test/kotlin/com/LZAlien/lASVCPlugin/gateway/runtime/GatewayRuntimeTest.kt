@@ -70,11 +70,11 @@ class GatewayRuntimeTest {
         override val id = "fixture"
         var closed = false
         var registered = false
-        override fun prepare(proxy: ProxyServer, settings: GatewaySettings, observations: BiConsumer<String, Map<String, Any>>): GatewayPlatform {
+        override fun prepare(proxy: ProxyServer, settings: GatewaySettings, waitingServer: RegisteredServer?,
+                             observations: BiConsumer<String, Map<String, Any>>): GatewayPlatform {
             if (fail == "prepare") error("fixture prepare failure")
             return object : GatewayPlatform {
                 override val waiting = object : LoginWaiting {
-                    override val environment = WaitingEnvironment(WaitingKind.LIMBO)
                     override fun enter(channel: LoginChannel) = CompletableFuture.completedFuture(Unit)
                     override fun present(channel: LoginChannel, link: ConfirmationLink) = CompletableFuture.completedFuture(Unit)
                 }
@@ -93,13 +93,16 @@ class GatewayRuntimeTest {
         val valid = configuration()
         val settings = GatewaySettings.parse(valid, directory)
         assertEquals(directory.resolve("journal"), settings.journalDirectory)
+        assertNull(settings.waitingServer)
+        assertEquals("Wait-Exact", GatewaySettings.parse(valid + "\nwaiting-server=Wait-Exact", directory).waitingServer)
         assertFalse(settings.toString().contains(credential))
         for (invalid in listOf(valid + "\nformat=1", valid + "\ncredential=$credential", valid + "\nunknown=x",
             valid + "\nauto-enter=true", valid + "\nprovider=velocity-stock-4.1.0",
             valid.replace("login-ingress=direct", "login-ingress=translated"),
             valid.replace("http-timeout=PT0.1S", "http-timeout=PT0S"),
             valid.replace("journal-maximum-records=8", "journal-maximum-records=7"),
-            valid + "\ninitial-target=game", valid + "\nwaiting-server=game",
+            valid + "\ninitial-target=game", valid + "\nwaiting-server=", valid + "\nwaiting-server=invalid/name",
+            valid + "\nwaiting-server=game ", valid + "\nwaiting-server=game\nwaiting-server=other",
             valid + "\ntarget.game=12345678-1234-4234-8234-123456789abc",
             valid.replace("backend-uri=https://laslog.example", "backend-uri=http://remote.example"),
             valid.replace("/api/v1/gateway/", "/wrong/"),
@@ -111,6 +114,12 @@ class GatewayRuntimeTest {
     @Test fun `startup failure at provider boundaries releases the journal and resources`() {
         Files.createDirectory(directory.resolve("journal"))
         val settings = GatewaySettings.parse(configuration(), directory)
+        for (invalid in listOf("unknown", "GAME")) {
+            val explicit = GatewaySettings.parse(configuration() + "\nwaiting-server=$invalid", directory)
+            assertThrows(IllegalArgumentException::class.java) {
+                GatewayRuntime.start(this, proxy(), explicit, mapOf("TEST_GATEWAY_SECRET" to credential), BiConsumer { _, _ -> }, Provider())
+            }
+        }
         for (failure in listOf("prepare", "register")) {
             val provider = Provider(failure)
             assertThrows(IllegalStateException::class.java) {

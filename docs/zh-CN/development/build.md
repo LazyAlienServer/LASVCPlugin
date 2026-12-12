@@ -6,7 +6,7 @@
 | --- | --- |
 | `src/main/` | 正常插件入口、网关和登录协调器。`templates/` 存构建模板；不编辑生成的 `BuildConstants` 或 `velocity-plugin.json`。 |
 | `src/test/` | 登录、准入和运行契约的标准 JUnit 测试，不依赖隔离观察器。 |
-| `src/stockProvider/` | 官方 Velocity + LimboAPI 提供者，仅编译依赖公开 API，不包含代理或 LimboAPI 的实现。 |
+| `src/stockProvider/` | 官方 Velocity 提供者及可选的 LimboAPI 适配，仅编译依赖公开 API，不包含代理或 LimboAPI 的实现。 |
 | `config/`、`gradle/` | 可提交的配置样例和 Wrapper。部署使用外置、受保护的实际配置。 |
 | `docs/`、`tools/` | 任务式文档与独立工具；`tools/stock-flow/` 放置 Paper 观察器、锁定客户端及隔离联调。 |
 | `build/`、`ref/`、`runs/`、`run/` | 生成输出、按哈希固定的外部引用、私有持久测试或本地代理状态；不随源码提交。不要对已有运行目录执行 `clean`。 |
@@ -29,7 +29,7 @@ Unix 使用 `sh ./gradlew`。依赖已解析时可加 `--offline`。标准构建
 .\gradlew.bat stockProviderJar --offline --no-daemon --console=plain
 ```
 
-把 `build/libs/LASVCPlugin-1.0.0-activity.1-stock-all.jar` 和上述 LimboAPI 安装到官方 Velocity **4.1.0 build 22**（SHA-256 `bff15036c6a43f0db66600ee405407aa71e95fbf05d692e35e8ab364c7c9083d`）。不编译、重打包或补丁 Velocity。启动步骤及限制见[官方 Velocity 联调](../operations/configuration.md#官方-velocity-联调)。
+把 `build/libs/LASVCPlugin-1.0.0-activity.1-stock-all.jar` 安装到官方 Velocity **4.1.0 build 22**（SHA-256 `bff15036c6a43f0db66600ee405407aa71e95fbf05d692e35e8ab364c7c9083d`）。默认虚拟等候需要同时安装上述 LimboAPI；专用后端等候在运行时不需要 LimboAPI，构建仍需固定参考 JAR。不编译、重打包或补丁 Velocity。启动步骤及限制见[官方 Velocity 联调](../operations/configuration.md#官方-velocity-联调)。
 
 ## 隔离验证
 

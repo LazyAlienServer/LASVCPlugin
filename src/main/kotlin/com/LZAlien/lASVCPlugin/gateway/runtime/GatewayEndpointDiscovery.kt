@@ -30,7 +30,7 @@ class GatewayEndpointDiscovery(
     private val available = java.util.concurrent.atomic.AtomicBoolean()
     private val refreshLock = Any()
     private var flight: CompletableFuture<Inventory>? = null
-    private fun gameplayServers() = proxy.allServers.filter { it.serverInfo.name != waitingServer && it.serverInfo.address != waitingAddress }
+    private fun gameplayServers() = proxy.allServers.filterNot { it.serverInfo.name.equals(waitingServer, ignoreCase = true) || it.serverInfo.address == waitingAddress }
     fun names(): Set<String> = gameplayServers().map { it.serverInfo.name }.toSet()
     fun start(core: LoginCoordinator, interval: Duration) {
         worker.scheduleWithFixedDelay({
@@ -85,7 +85,7 @@ class GatewayEndpointDiscovery(
     override fun check(request: AdmissionRequest): CompletionStage<AdmissionResult> = refresh().thenCompose { inventory ->
         val name = request.targetServerId
         val endpoint = inventory.endpoints[name]
-        if (name == waitingServer || endpoint == null || !endpoint.present || endpoint.server == null || local()[name] != (endpoint.address to endpoint.port))
+        if (endpoint == null || !endpoint.present || endpoint.server == null || local()[name] != (endpoint.address to endpoint.port))
             CompletableFuture.completedFuture<AdmissionResult>(AdmissionResult.Denied("ENDPOINT_NOT_BOUND"))
         else request.resolvedTarget(endpoint.server).thenCompose {
             backend.check(AdmissionRequest(request.connectionId, request.transferId, request.transferSequence, endpoint.server, name, endpoint.revision))

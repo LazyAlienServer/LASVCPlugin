@@ -74,18 +74,14 @@ interface LoginChannel {
     fun isOwnerThread(): Boolean
     fun isActive(): Boolean
     fun isRegistered(): Boolean
+    /** Current gameplay backend, or null when disconnected from gameplay (including waiting). */
     fun currentBackend(): String?
     fun disconnect(reason: String)
     /** Completes only from this physical channel's close future,not from a queued disconnect. */
     fun physicalClosed(): CompletionStage<Unit>
 }
 
-enum class WaitingKind { EXTERNAL, LIMBO }
-data class WaitingEnvironment(val kind: WaitingKind, val targetKey: String? = null) {
-    init { require((kind == WaitingKind.EXTERNAL) == !targetKey.isNullOrBlank()) }
-}
 interface LoginWaiting {
-    val environment: WaitingEnvironment
     fun enter(channel: LoginChannel): CompletionStage<Unit>
     fun present(channel: LoginChannel, link: ConfirmationLink): CompletionStage<Unit>
 }

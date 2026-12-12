@@ -26,7 +26,7 @@ class LoginCoordinator(
     private val ends: EndObserver,
 ) {
     @Volatile private var targets = gameplayTargets.toMap()
-    fun discoverTargets(names: Set<String>) { targets = names.filterNot { it == waiting.environment.targetKey }.associateWith { it } }
+    fun discoverTargets(names: Set<String>) { targets = names.associateWith { it } }
     private val lock = Any()
     private val sessions = mutableMapOf<UUID, Session>()
     private val channels = IdentityHashMap<LoginChannel, UUID>()
@@ -74,7 +74,6 @@ class LoginCoordinator(
     init {
         require(targets.keys.all { it.isNotBlank() } && targets.values.all(::opaque))
         require(targets.values.toSet().size == targets.size)
-        require(waiting.environment.targetKey !in targets.keys)
         require(validOrigin(confirmationOrigin))
     }
 

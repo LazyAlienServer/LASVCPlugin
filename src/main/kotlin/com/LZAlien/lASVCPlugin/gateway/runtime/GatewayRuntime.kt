@@ -56,6 +56,11 @@ class GatewayRuntime private constructor(
             }
             val credential = GatewayServiceCredential(environment[settings.credentialEnvironment]
                 ?: throw IllegalArgumentException("Gateway credential environment is missing"))
+            val waitingServer = settings.waitingServer?.let { name ->
+                requireNotNull(proxy.getServer(name).orElse(null)?.takeIf { it.serverInfo.name == name }) {
+                    "waiting-server must exactly match a Velocity registered server name"
+                }
+            }
             val cleanup = ArrayDeque<() -> Unit>()
             try {
                 val clock = Clock.systemUTC()
@@ -68,7 +73,8 @@ class GatewayRuntime private constructor(
                 val executionHttp = transport(settings.executionTimeout)
                 val closureHttp = transport(settings.closures.requestTimeout)
                 val backend = HttpLoginBackend(settings.backend, credential, serviceHttp, clock)
-                val discovery = GatewayEndpointDiscovery(proxy, settings.backend, credential, serviceHttp, backend)
+                val discovery = GatewayEndpointDiscovery(proxy, settings.backend, credential, serviceHttp, backend,
+                    waitingServer?.serverInfo?.name, waitingServer?.serverInfo?.address)
                     .also { cleanup.addFirst { it.close() } }
                 val journal = NativeClosureJournal(settings.journalDirectory, settings.backend,
                     UUID.fromString(environment.getValue(settings.credentialEnvironment).substringBefore('.')), settings.closures)
@@ -76,7 +82,7 @@ class GatewayRuntime private constructor(
                 val closureBackend = HttpLoginBackend(settings.backend, credential, closureHttp, clock)
                 val closures = DurableNativeClosureLifecycle(journal, closureBackend, closureBackend, clock, settings.closures)
                 cleanup.remove(journalCleanup); cleanup.addFirst { closures.close() }
-                val platform = provider.prepare(proxy, settings, observations); cleanup.addFirst { platform.close() }
+                val platform = provider.prepare(proxy, settings, waitingServer, observations); cleanup.addFirst { platform.close() }
                 val core = LoginCoordinator(backend, discovery, platform.waiting, discovery.names().associateWith { it }, settings.confirmationOrigin,
                     settings.login, clock, services, EndObserver { value ->
                         observations.accept("CONNECTION_END", mapOf("status" to value.status.name))

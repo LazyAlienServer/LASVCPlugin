@@ -29,11 +29,11 @@ class GatewayEndpointDiscoveryTest {
         val target = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(RegisteredServer::class.java)) { _, method, _ ->
             if (method.name == "getServerInfo") ServerInfo("game", address.get()) else null
         } as RegisteredServer
-        val waiting = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(RegisteredServer::class.java)) { _, method, _ ->
-            if (method.name == "getServerInfo") ServerInfo("waiting", InetSocketAddress("127.0.0.1", 25568)) else null
+        fun waiting(name: String) = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(RegisteredServer::class.java)) { _, method, _ ->
+            if (method.name == "getServerInfo") ServerInfo(name, InetSocketAddress("127.0.0.1", 25568)) else null
         } as RegisteredServer
         return Proxy.newProxyInstance(javaClass.classLoader, arrayOf(ProxyServer::class.java)) { _, method, _ ->
-            if (method.name == "getAllServers") listOf(target, waiting) else null
+            if (method.name == "getAllServers") listOf(target, waiting("waiting"), waiting("waiting-alias")) else null
         } as ProxyServer
     }
     @Test fun `discovery uploads actual Velocity targets without granting unbound endpoint and resolves bound admission`() {
@@ -51,7 +51,7 @@ class GatewayEndpointDiscoveryTest {
         val addresses = AtomicReference(InetSocketAddress("127.0.0.1", 25566))
         val requests = mutableListOf<AdmissionRequest>()
         val backend = TargetAdmission { request -> requests.add(request); CompletableFuture.completedFuture(AdmissionResult.Allowed("decision", Instant.now().plusSeconds(30), 0)) }
-        val discovery = GatewayEndpointDiscovery(proxy(addresses), URI("http://127.0.0.1:${server.address.port}/api/v1/gateway/"), GatewayServiceCredential("$gateway.${"a".repeat(43)}"), transport, backend, "waiting")
+        val discovery = GatewayEndpointDiscovery(proxy(addresses), URI("http://127.0.0.1:${server.address.port}/api/v1/gateway/"), GatewayServiceCredential("$gateway.${"a".repeat(43)}"), transport, backend, "waiting", InetSocketAddress("127.0.0.1", 25568))
         try {
             val request = AdmissionRequest("connection", UUID.randomUUID().toString(), 1, "game")
             assertEquals(AdmissionResult.Denied("ENDPOINT_NOT_BOUND"), discovery.check(request).toCompletableFuture().get(3, TimeUnit.SECONDS))
@@ -77,7 +77,7 @@ class GatewayEndpointDiscoveryTest {
             val bytes = inventory.get().toByteArray(); exchange.responseHeaders.set("Content-Type", "application/json"); exchange.sendResponseHeaders(200, bytes.size.toLong()); exchange.responseBody.use { it.write(bytes) }
         }
         server.start(); val transport = GatewayHttpTransport(Duration.ofSeconds(2)); val held = CompletableFuture<AdmissionResult>(); var calls = 0
-        val discovery = GatewayEndpointDiscovery(proxy(AtomicReference(InetSocketAddress("127.0.0.1", 25566))), URI("http://127.0.0.1:${server.address.port}/api/v1/gateway/"), GatewayServiceCredential("$gateway.${"a".repeat(43)}"), transport, TargetAdmission { calls++; held }, "waiting")
+        val discovery = GatewayEndpointDiscovery(proxy(AtomicReference(InetSocketAddress("127.0.0.1", 25566))), URI("http://127.0.0.1:${server.address.port}/api/v1/gateway/"), GatewayServiceCredential("$gateway.${"a".repeat(43)}"), transport, TargetAdmission { calls++; held }, "waiting", InetSocketAddress("127.0.0.1", 25568))
         try {
             val request = AdmissionRequest("connection", UUID.randomUUID().toString(), 1, "game")
             val first = discovery.check(request).toCompletableFuture()

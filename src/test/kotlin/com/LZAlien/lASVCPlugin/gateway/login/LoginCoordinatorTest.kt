@@ -73,7 +73,6 @@ class LoginCoordinatorTest {
         override fun close() { executor.shutdownNow(); executor.awaitTermination(3, TimeUnit.SECONDS) }
     }
     private class Waiting : LoginWaiting {
-        override val environment = WaitingEnvironment(WaitingKind.EXTERNAL, "waiting")
         val entered = CopyOnWriteArrayList<UUID>()
         val links = CopyOnWriteArrayList<ConfirmationLink>()
         var enterFailure = false
@@ -180,13 +179,19 @@ class LoginCoordinatorTest {
 
     @Test fun `offline requires browser confirmation for each new connection then requests direct target admission`() {
         offline(); val core = core(); val channel = channel()
-        assertEquals(LoginPhase.WAITING_CONFIRMATION, establish(core, channel).phase)
+        val pending = establish(core, channel)
+        assertEquals(LoginPhase.WAITING_CONFIRMATION, pending.phase)
         assertEquals("IDENTITY_CONFIRMATION_REQUIRED", channel.request(core, "game-a").await().reasonCode)
         assertTrue(admissionRequests.isEmpty())
-        core.presentWaiting(channel).await()
+        assertNull(core.presentWaiting(channel).await().activeTargetKey)
+        assertTrue(core.activitySnapshot().await().arrivals.isEmpty())
         assertEquals(1, waiting.links.size)
-        assertEquals(LoginPhase.IDENTITY_CONFIRMED, core.refreshConfirmation(channel).await().phase)
+        val confirmed = core.refreshConfirmation(channel).await()
+        assertEquals(LoginPhase.IDENTITY_CONFIRMED, confirmed.phase)
+        assertEquals(pending.connectionId, confirmed.connectionId)
+        assertTrue(admissionRequests.isEmpty())
         assertEquals("CONNECTED", channel.request(core, "game-a").await().disposition)
+        assertEquals(pending.connectionId, admissionRequests.single().connectionId)
         assertEquals("managed-a", admissionRequests.single().targetServerId)
         val other = channel()
         assertEquals(LoginPhase.WAITING_CONFIRMATION, establish(core, other).phase)

@@ -10,7 +10,7 @@ LASVCPlugin 将 Velocity 接入 LAS LOG，负责 Minecraft 登录、当前连接
 .\gradlew.bat build --no-daemon --console=plain
 ```
 
-标准构建不启动代理。当前配套插件仅用于官方 Velocity 4.1.0 build 22：用 `stockProviderJar` 生成 `-stock-all.jar`，另装固定 LimboAPI，不装 LimboAuth。普通 JAR 不含提供者。
+标准构建不启动代理。当前配套插件仅用于官方 Velocity 4.1.0 build 22：用 `stockProviderJar` 生成 `-stock-all.jar`。默认等候方式另装固定 LimboAPI，不装 LimboAuth；显式设置 `waiting-server` 则使用专用后端。普通 JAR 不含提供者。
 
 ## 文档
 
