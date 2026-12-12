@@ -3,7 +3,6 @@ package com.LZAlien.lASVCPlugin.gateway.login
 import com.LZAlien.lASVCPlugin.gateway.AdmissionRequest
 import com.LZAlien.lASVCPlugin.gateway.AdmissionResult
 import com.LZAlien.lASVCPlugin.gateway.GatewayHttpTransport
-import com.LZAlien.lASVCPlugin.gateway.LasLogAdmissionClient
 import com.sun.net.httpserver.HttpServer
 import com.google.gson.JsonParser
 import org.junit.jupiter.api.AfterEach
@@ -26,6 +25,10 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.Executors
+import java.util.concurrent.Delayed
+import java.util.concurrent.FutureTask
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
@@ -132,13 +135,19 @@ class LoginCoordinatorTest {
     private val admissionRequests = CopyOnWriteArrayList<AdmissionRequest>()
     private val services = mutableListOf<ExecutorService>()
     private var admissionAction: (AdmissionRequest) -> CompletionStage<AdmissionResult> = { ready(AdmissionResult.Allowed("fixture-decision", clock.now.plusSeconds(10), 0)) }
-    private fun core(timeout: Duration = Duration.ofSeconds(2), max: Int = 8, targetAdmission: TargetAdmission? = null, transferTimeout: Duration = timeout): LoginCoordinator {
+    private fun core(
+        timeout: Duration = Duration.ofSeconds(2),
+        max: Int = 8,
+        targetAdmission: TargetAdmission? = null,
+        transferTimeout: Duration = timeout,
+        targets: Map<String, String> = mapOf("game-a" to "managed-a", "game-b" to "managed-b"),
+    ): LoginCoordinator {
         val executor = ThreadPoolExecutor(2, 2, 0L, TimeUnit.MILLISECONDS, ArrayBlockingQueue(32),
             { task -> Thread(task, "login-service-test") })
         services.add(executor)
         return LoginCoordinator(
         backend, targetAdmission ?: TargetAdmission { request -> admissionRequests.add(request); admissionAction(request) }, waiting,
-        mapOf("game-a" to "managed-a", "game-b" to "managed-b"), URI.create("https://laslog.example"),
+        targets, URI.create("https://laslog.example"),
         LoginLimits(timeout, Duration.ofMinutes(10), max, transferTimeout), clock, executor, EndObserver(endObservations::add))
     }
     private fun channel(handle: UUID = UUID.randomUUID()) = Channel(handle).also(channels::add)
@@ -184,7 +193,6 @@ class LoginCoordinatorTest {
         assertEquals("IDENTITY_CONFIRMATION_REQUIRED", channel.request(core, "game-a").await().reasonCode)
         assertTrue(admissionRequests.isEmpty())
         assertNull(core.presentWaiting(channel).await().activeTargetKey)
-        assertTrue(core.activitySnapshot().await().arrivals.isEmpty())
         assertEquals(1, waiting.links.size)
         val confirmed = core.refreshConfirmation(channel).await()
         assertEquals(LoginPhase.IDENTITY_CONFIRMED, confirmed.phase)
@@ -438,30 +446,242 @@ class LoginCoordinatorTest {
         assertNotEquals(backend.registrations[0].original.nativeHandle, backend.registrations[1].original.nativeHandle)
     }
 
-    @Test fun `existing JSON admission client drives coordinator through real loopback HTTP with server-issued ID`() {
-        val seen = CopyOnWriteArrayList<String>()
+    @Test
+    fun `runtime HTTP admission uses the server-issued connection before native transfer`() {
+        val path = "/api/v1/gateway/connections/$wireConnection/admissions"
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        server.createContext("/gateway/connections/") { exchange ->
-            val body = JsonParser.parseString(exchange.requestBody.readAllBytes().toString(Charsets.UTF_8)).asJsonObject
-            val connection = exchange.requestURI.path.removePrefix("/gateway/connections/").removeSuffix("/admissions")
-            seen.add(connection)
-            assertEquals("Bearer fixture-service", exchange.requestHeaders.getFirst("Authorization"))
-            assertEquals(body.get("transferId").asString, exchange.requestHeaders.getFirst("Idempotency-Key"))
-            val response = """{"requestId":"fixture-http","data":{"decision":"ALLOW","decisionId":"fixture-decision","connectionId":"$connection","transferId":${body.get("transferId")},"transferSequence":${body.get("transferSequence")},"targetServerId":${body.get("targetServerId")},"executionVersion":"0","authorizationRevision":"fixture-v1","issuedAt":"${clock.now}","expiresAt":"${clock.now.plusSeconds(5)}"}}"""
-            exchange.responseHeaders.add("Content-Type", "application/json")
-            val bytes = response.toByteArray()
-            exchange.sendResponseHeaders(200, bytes.size.toLong()); exchange.responseBody.use { it.write(bytes) }
+        server.createContext(path) { exchange ->
+            exchange.use {
+                val body = JsonParser.parseString(it.requestBody.readAllBytes().decodeToString()).asJsonObject
+                val transfer = body["transferId"].asString
+                val response = """
+                    {"requestId":"admission","data":{
+                        "decision":"ALLOW","decisionId":"$wireDecision","connectionId":"$wireConnection",
+                        "transferId":"$transfer","transferSequence":1,"targetServerId":"${wireTargets.getValue("game-a")}",
+                        "executionVersion":"0","reasonCode":null,"authorizationRevision":"${"a".repeat(64)}",
+                        "issuedAt":"${clock.now}","expiresAt":"${clock.now.plusSeconds(5)}"}}
+                """.trimIndent().encodeToByteArray()
+                it.responseHeaders.add("Content-Type", "application/json")
+                it.sendResponseHeaders(200, response.size.toLong())
+                it.responseBody.write(response)
+            }
         }
         server.start()
         val transport = GatewayHttpTransport(Duration.ofSeconds(2))
         try {
-            val client = LasLogAdmissionClient(URI.create("http://127.0.0.1:${server.address.port}/gateway"),
-                mapOf("Authorization" to "Bearer fixture-service"), transport, clock)
-            val core = core(targetAdmission = client); val channel = channel(); val ready = establish(core, channel)
+            val http = wireBackend(server, transport)
+            val core = wireCore(http)
+            val channel = channel()
+            establish(core, channel)
             assertEquals("CONNECTED", channel.request(core, "game-a").await().disposition)
-            assertEquals(listOf(ready.connectionId), seen)
-        } finally { transport.shutdown(); server.stop(0) }
+            assertEquals(listOf("game-a"), channel.transfers)
+        } finally {
+            transport.shutdown()
+            server.stop(0)
+        }
     }
+
+    @Test
+    fun `activity retries identical heartbeat bytes after an unusable success response`() {
+        val core = wireCore()
+        val channel = channel()
+        establish(core, channel)
+        assertEquals("CONNECTED", channel.request(core, "game-a").await().disposition)
+        ActivityHttp(core).use { http ->
+            val (session, heartbeat) = http.turn(activitySession(), activityData("{}"))
+            assertActivitySession(session)
+            assertHeartbeat(heartbeat, generation, initialToken, "1", admissionRequests.single())
+            val retry = http.turn(activityAck()).single()
+            assertEquals(heartbeat.path, retry.path)
+            assertArrayEquals(heartbeat.body, retry.body)
+        }
+    }
+
+    @Test
+    fun `activity conflict renegotiates before sending a heartbeat on the new generation`() {
+        val core = wireCore()
+        val channel = channel()
+        establish(core, channel)
+        assertEquals("CONNECTED", channel.request(core, "game-a").await().disposition)
+        val conflict = ActivityReply(409, "{}")
+        val newGeneration = "019a0000-0000-7000-8000-000000000011"
+        val newToken = "019a0000-0000-7000-8000-000000000012"
+        ActivityHttp(core).use { http ->
+            val (session, heartbeat) = http.turn(activitySession(), activityData("{}"))
+            assertActivitySession(session)
+            assertHeartbeat(heartbeat, generation, initialToken, "1", admissionRequests.single())
+            val retry = http.turn(conflict).single()
+            assertEquals(heartbeat.path, retry.path)
+            assertArrayEquals(heartbeat.body, retry.body)
+            // The earlier generation may still be fresh. A refused acquisition must not send a heartbeat.
+            assertActivitySession(http.turn(conflict).single())
+            val (replacement, restarted) = http.turn(activitySession(newGeneration, newToken), activityAck())
+            assertActivitySession(replacement)
+            assertHeartbeat(restarted, newGeneration, newToken, "1", admissionRequests.single())
+        }
+    }
+
+    @Test
+    fun `activity replaces an unacknowledged snapshot when the player reaches another server`() {
+        val core = wireCore()
+        val channel = channel()
+        establish(core, channel)
+        assertEquals("CONNECTED", channel.request(core, "game-a").await().disposition)
+        ActivityHttp(core).use { http ->
+            val (session, heartbeat) = http.turn(activitySession(), activityData("{}"))
+            assertActivitySession(session)
+            assertHeartbeat(heartbeat, generation, initialToken, "1", admissionRequests.single())
+            assertEquals("CONNECTED", channel.request(core, "game-b").await().disposition)
+            val changed = http.turn(activityAck()).single()
+            assertHeartbeat(changed, generation, initialToken, "2", admissionRequests.last())
+            core.close(channel).await()
+            assertHeartbeat(http.turn(activityAck()).single(), generation, nextToken, "3", null)
+        }
+    }
+
+    @Test
+    fun `activity reports no gameplay while waiting and includes only the actual arrival`() {
+        offline()
+        val core = wireCore()
+        val channel = channel()
+        val waiting = establish(core, channel)
+        assertEquals(LoginPhase.WAITING_CONFIRMATION, waiting.phase)
+        core.presentWaiting(channel).await()
+        ActivityHttp(core).use { http ->
+            val (session, heartbeat) = http.turn(activitySession(), activityAck())
+            assertActivitySession(session)
+            assertHeartbeat(heartbeat, generation, initialToken, "1", null)
+            core.refreshConfirmation(channel).await()
+            assertEquals("CONNECTED", channel.request(core, "game-a").await().disposition)
+            assertHeartbeat(http.turn(activityAck()).single(), generation, nextToken, "2", admissionRequests.single())
+        }
+    }
+
+    private fun wireCore(http: HttpLoginBackend? = null): LoginCoordinator {
+        backend.registerAction = { ready(backend.registration(it).copy(connectionId = wireConnection)) }
+        return core(targetAdmission = http, targets = wireTargets)
+    }
+
+    private fun wireBackend(server: HttpServer, transport: GatewayHttpTransport) = HttpLoginBackend(
+        URI.create("http://127.0.0.1:${server.address.port}/api/v1/gateway/"),
+        GatewayServiceCredential(wireCredential),
+        transport,
+        clock,
+    )
+
+    private fun assertActivitySession(request: ActivityRequest) {
+        assertEquals("/api/v1/gateway/activity/session", request.path)
+        assertEquals("{}", request.body.decodeToString())
+    }
+
+    private fun assertHeartbeat(
+        request: ActivityRequest,
+        generation: String,
+        token: String,
+        sequence: String,
+        arrival: AdmissionRequest?,
+    ) {
+        val active = if (arrival == null) "[]" else """
+            [{"connectionId":"$wireConnection","serverId":"${arrival.targetServerId}",
+              "transferId":"${arrival.transferId}","arrivalSequence":"${arrival.transferSequence}"}]
+        """.trimIndent()
+        val expected = """
+            {"generation":"$generation","sequence":"$sequence","freshnessToken":"$token","active":$active}
+        """.trimIndent()
+        assertEquals("/api/v1/gateway/activity/heartbeat", request.path)
+        assertEquals(JsonParser.parseString(expected), JsonParser.parseString(request.body.decodeToString()))
+    }
+
+    private class ActivityRequest(
+        val method: String,
+        val path: String,
+        val authorization: String?,
+        val body: ByteArray,
+    )
+    private data class ActivityReply(val status: Int, val body: String)
+
+    private fun activityData(data: String) = ActivityReply(200, """{"requestId":"activity","data":$data}""")
+    private fun activitySession(generation: String = this.generation, token: String = initialToken) = activityData(
+        """{"generation":"$generation","heartbeatSeconds":30,"freshnessToken":"$token"}""",
+    )
+    private fun activityAck() = activityData("""{"freshnessToken":"$nextToken"}""")
+
+    private class ManualActivityLane : ScheduledThreadPoolExecutor(1) {
+        private class Turn(task: Runnable) : FutureTask<Unit>(task, Unit), ScheduledFuture<Unit> {
+            override fun getDelay(unit: TimeUnit) = 0L
+            override fun compareTo(other: Delayed) = 0
+        }
+
+        private val turns = LinkedBlockingQueue<Turn>()
+        override fun schedule(command: Runnable, delay: Long, unit: TimeUnit): ScheduledFuture<*> =
+            Turn(command).also { turns.add(it) }
+
+        fun advance() {
+            val next = checkNotNull(turns.poll()) { "No activity turn was scheduled" }
+            next.run()
+            next.get()
+        }
+    }
+
+    private inner class ActivityHttp(core: LoginCoordinator) : AutoCloseable {
+        private val lane = ManualActivityLane()
+        private val replies = LinkedBlockingQueue<ActivityReply>()
+        private val requests = LinkedBlockingQueue<ActivityRequest>()
+        private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        private val transport = GatewayHttpTransport(Duration.ofSeconds(2))
+        private val publisher: ActivityPublisher
+
+        init {
+            server.createContext("/") { exchange ->
+                exchange.use {
+                    requests.add(ActivityRequest(
+                        it.requestMethod, it.requestURI.path, it.requestHeaders.getFirst("Authorization"),
+                        it.requestBody.readAllBytes(),
+                    ))
+                    val reply = replies.poll() ?: ActivityReply(500, "{}")
+                    val body = reply.body.encodeToByteArray()
+                    it.responseHeaders.add("Content-Type", "application/json")
+                    it.sendResponseHeaders(reply.status, body.size.toLong())
+                    it.responseBody.write(body)
+                }
+            }
+            server.start()
+            publisher = ActivityPublisher(core, wireBackend(server, transport), transport, lane)
+            publisher.start()
+        }
+
+        fun turn(vararg planned: ActivityReply): List<ActivityRequest> {
+            replies.addAll(planned.asList())
+            lane.advance()
+            val sent = ArrayList<ActivityRequest>(planned.size)
+            requests.drainTo(sent)
+            assertEquals(planned.size, sent.size, "Expected HTTP calls for this publish turn")
+            for (request in sent) {
+                assertEquals("POST", request.method)
+                assertEquals("Bearer $wireCredential", request.authorization)
+            }
+            return sent
+        }
+
+        override fun close() {
+            try {
+                publisher.close()
+            } finally {
+                server.stop(0)
+            }
+        }
+    }
+
+    private val wireConnection = "019a0000-0000-7000-8000-000000000001"
+    private val wireDecision = "019a0000-0000-7000-8000-000000000002"
+    private val wireCredential = "019a0000-0000-7000-8000-000000000003.${"q".repeat(43)}"
+    private val wireTargets = mapOf(
+        "game-a" to "019a0000-0000-7000-8000-000000000004",
+        "game-b" to "019a0000-0000-7000-8000-000000000005",
+    )
+    private val generation = "019a0000-0000-7000-8000-000000000006"
+    private val initialToken = "019a0000-0000-7000-8000-000000000007"
+    private val nextToken = "019a0000-0000-7000-8000-000000000008"
 
     @Test fun `same native result is single flight and contradictory replay cannot rewrite accepted identity`() {
         val core = core(); val channel = channel(); val input = hello()

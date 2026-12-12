@@ -7,6 +7,7 @@ import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 
@@ -20,12 +21,11 @@ internal class ActivityPublisher(
     private val coordinator: LoginCoordinator,
     private val backend: HttpLoginBackend,
     private val transport: GatewayHttpTransport,
+    private val lane: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor { task ->
+        Thread(task, "laslog-gateway-activity").apply { isDaemon = true }
+    },
 ) : AutoCloseable {
     private class Heartbeat(val snapshot: ActivitySnapshot, val body: String)
-
-    private val lane = Executors.newSingleThreadScheduledExecutor { task ->
-        Thread(task, "laslog-gateway-activity").apply { isDaemon = true }
-    }
 
     @Volatile private var closed = false
     private var session: ActivitySession? = null
