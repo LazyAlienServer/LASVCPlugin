@@ -1,6 +1,6 @@
 # 官方 Velocity 隔离联调
 
-这条联调路径用正式入口 `-stock-all.jar`、官方 Velocity 4.1.0 build 22、固定 LimboAPI 和独立的 Paper 后端，连接真实 LASLOG HTTP／BFF、一次性 PostgreSQL 及真实浏览器。身份由隔离夹具提供，不代表真实 SSO 或官方 Minecraft 账号。运行只用新回环目录，不用既有运行目录、世界或生产凭据。
+这条联调路径用候选运行包 `LASVCPlugin-1.1.0-rc.1-stock-all.jar`、官方 Velocity 4.1.0 build 22、固定 LimboAPI 和独立的 Paper 后端，连接真实 LASLOG HTTP／BFF、一次性 PostgreSQL 及真实浏览器。身份由隔离夹具提供，不代表真实 SSO 或官方 Minecraft 账号。运行只用新回环目录，不用既有运行目录、世界或生产凭据。
 
 ## 准备固定输入
 
@@ -17,7 +17,7 @@ python tools/stock-flow/prepare_paper_client.py
 .\gradlew.bat verifyStockProviderJar paperObserverJar --offline --no-daemon --console=plain
 ```
 
-Paper API 准备脚本下载或核对 `build/stock-flow/paper-api/paper-api-26.2.build.92-stable.jar`。客户端脚本要求 PATH 中有 npm，按 `tools/stock-flow/paper-client/package-lock.json` 安装至 `build/stock-flow/paper-client/node_modules`。`paperObserverJar` 生成 `build/libs/LASVCPlugin-1.0.0-activity.1-paper-observer.jar`，只装在此次隔离运行的 Paper 中；它记录 `LASLOG_STOCK_PAPER_JOIN`，向已到服的客户端发送 `LASLOG_STOCK_PAPER_READY`，不授予准入。代理包是另一个产物 `build/libs/LASVCPlugin-1.0.0-activity.1-stock-all.jar`。
+Paper API 准备脚本下载或核对 `build/stock-flow/paper-api/paper-api-26.2.build.92-stable.jar`。客户端脚本要求 PATH 中有 npm，按 `tools/stock-flow/paper-client/package-lock.json` 安装至 `build/stock-flow/paper-client/node_modules`。`paperObserverJar` 生成 `build/libs/LASVCPlugin-1.1.0-rc.1-paper-observer.jar`，只装在此次隔离运行的 Paper 中；它记录 `LASLOG_STOCK_PAPER_JOIN`，向已到服的客户端发送 `LASLOG_STOCK_PAPER_READY`，不授予准入。代理包是另一个产物 `build/libs/LASVCPlugin-1.1.0-rc.1-stock-all.jar`。
 
 ## 从 LASLOG 执行
 

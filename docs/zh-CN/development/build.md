@@ -35,7 +35,7 @@ Unix 使用 `./gradlew`。已解析依赖时可加 `--offline`。标准构建不
 .\gradlew.bat verifyStockProviderJar --no-daemon --console=plain
 ```
 
-`stockProviderJar` 生成 `build/libs/LASVCPlugin-1.0.0-activity.1-stock-all.jar`；`verifyStockProviderJar` 构建并检查唯一的 Velocity 入口、唯一的 stock 提供者和服务描述符，拒绝额外平台 API、测试类和 Paper 观察器。[插件 CI](../../../.github/workflows/build.yml)在独立作业从固定地址取参考、从干净输出目录构建两次并比较 JAR 的 SHA-256；只有检查及逐字节比较成功才上传 `LASVCPlugin-stock-all`。本地复现可在临时检出中执行两次 `clean verifyStockProviderJar --no-build-cache` 并比较散列；不要清理已有运行树。
+`stockProviderJar` 生成 `build/libs/LASVCPlugin-1.1.0-rc.1-stock-all.jar`；`verifyStockProviderJar` 构建并检查唯一的 Velocity 入口、描述符版本、唯一的 stock 提供者和服务描述符，拒绝额外平台 API、测试类和 Paper 观察器。[插件 CI](../../../.github/workflows/build.yml)在独立作业从固定地址取参考，从干净输出目录构建两次并比较 JAR 的 SHA-256；通过后仅上传该 JAR 和 `LASVCPlugin-1.1.0-rc.1-stock-all.jar.sha256`，供维护者手动发布，不自动创建预发布。把两个文件放在同一目录后执行 `sha256sum --check --strict LASVCPlugin-1.1.0-rc.1-stock-all.jar.sha256` 核对。只在隔离检出中执行两次 `clean verifyStockProviderJar --no-build-cache` 以复现比较；不要清理已有运行树。
 
 该制品仅对应官方 Velocity **4.1.0 build 22**（SHA-256 `bff15036c6a43f0db66600ee405407aa71e95fbf05d692e35e8ab364c7c9083d`）。默认虚拟等候需在运行时另装同一固定 LimboAPI；专用后端等候运行时可不安装 LimboAPI，构建仍需这份参考。不要编译、重打包或补丁 Velocity。启动与限制见[配置和运行](../operations/configuration.md)。
 

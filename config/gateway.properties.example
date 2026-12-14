@@ -1,5 +1,6 @@
 # Install as plugins/lasvcplugin/gateway.properties after replacing every placeholder.
-# Install the stock-all JAR on official Velocity 4.1.0 build 22. Default waiting requires the pinned LimboAPI.
+# Install LASVCPlugin-1.1.0-rc.1-stock-all.jar only on official Velocity 4.1.0 build 22.
+# Default waiting requires the pinned LimboAPI. There is no AUTO waiting mode.
 # Provision journal-directory with protected local ownership/permissions first.
 # The Bearer value belongs only in the named environment variable,never in this file.
 # Scoped END and network source reporting are unavailable on this provider; leave them disabled.

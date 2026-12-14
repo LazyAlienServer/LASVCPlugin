@@ -17,7 +17,7 @@ plugins {
 }
 
 group = "com.LZAlien"
-version = "1.0.0-activity.1"
+version = "1.1.0-rc.1"
 
 // Use the same pinned release for compilation, annotation processing and local runs.
 val velocityApiVersion = providers.gradleProperty("velocityVersion").get()
@@ -74,9 +74,11 @@ val stockArchive = stockProviderJar.flatMap { it.archiveFile }
 tasks.register("verifyStockProviderJar") {
     group = "verification"
     description = "Build and verify the stock deployment archive without starting Velocity"
+    val pluginVersion = project.version.toString()
     val stockClasses = files(mainOutput.classesDirs, stockProvider.output.classesDirs)
     inputs.file(stockArchive)
     inputs.files(stockClasses)
+    inputs.property("version", pluginVersion)
     doLast {
         val pluginClass = "com.LZAlien.lASVCPlugin.LASVCPlugin"
         val providerClass = "com.LZAlien.lASVCPlugin.provider.stock.StockVelocityProvider"
@@ -112,6 +114,7 @@ tasks.register("verifyStockProviderJar") {
             check(descriptor["id"] == "lasvcplugin" && descriptor["main"] == pluginClass) {
                 "Invalid Velocity plugin entry point"
             }
+            check(descriptor["version"] == pluginVersion) { "Invalid Velocity plugin version: ${descriptor["version"]}" }
             check(descriptor["dependencies"] == listOf(mapOf("id" to "limboapi", "optional" to true))) {
                 "Stock must use an external, optional runtime LimboAPI"
             }

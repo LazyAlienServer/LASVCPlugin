@@ -12,7 +12,7 @@
 
 ## 安装与验收
 
-1. 在[构建说明](development/build.md#官方-velocity-配套构建)核对官方 Velocity 版本、`-stock-all.jar` 和 LimboAPI；默认使用虚拟等候，要用独立后端则显式设置 `waiting-server`。
+1. 在[构建说明](development/build.md#官方-velocity-配套构建)核对官方 Velocity 版本、候选 `LASVCPlugin-1.1.0-rc.1-stock-all.jar` 的 SHA-256 和固定 LimboAPI；默认使用虚拟等候，要用独立后端则显式设置 `waiting-server`。不支持 `AUTO` 等候。
 2. 根据[运行手册](operations/configuration.md)和[配置样例](../../config/gateway.properties.example)设置网关 HTTPS、凭据环境变量、受保护的 journal 和等候模式。应用前阅读拒绝、失联和关闭证据边界。
 3. 需要观测在线及游玩时长时，按 [LASLOG 活动运行手册](https://github.com/LazyAlienServer/LASLOG/blob/develop/docs/zh-CN/operations/runbook.md#启用-minecraft-活动统计)配置和验收；默认关闭，插件无独立开关。见[上报协议](../activity-protocol.md#中文)。
 
