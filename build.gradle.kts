@@ -1,11 +1,13 @@
+import groovy.json.JsonOutput
 import groovy.json.JsonSlurper
 import org.jetbrains.gradle.ext.settings
 import org.jetbrains.gradle.ext.taskTriggers
+import java.io.File
 import java.io.OutputStream
 import java.security.DigestInputStream
 import java.security.MessageDigest
 import java.util.HexFormat
-import java.util.zip.ZipFile
+import java.util.jar.JarFile
 
 plugins {
     kotlin("jvm") version "2.4.20"
@@ -17,7 +19,7 @@ plugins {
 }
 
 group = "com.LZAlien"
-version = "1.0.0-activity.1"
+version = "1.1.0-rc.2"
 
 // Use the same pinned release for compilation, annotation processing and local runs.
 val velocityApiVersion = providers.gradleProperty("velocityVersion").get()
@@ -40,8 +42,17 @@ dependencies {
     testImplementation("com.velocitypowered:velocity-api:$velocityApiVersion")
 }
 
+val gatewayCli = "com.LZAlien.lASVCPlugin.delivery.GatewayConfigCli"
+val gatewayTemplate = layout.projectDirectory.file("config/gateway.properties.example")
+val stockInstructions = layout.projectDirectory.file("config/安装与更新.md")
 val limboReference = layout.projectDirectory.file("ref/limboapi-1.1.27-SNAPSHOT.jar")
 val limboSha256 = "1011bd362a6e9c3de5e6a2d7f8e59065f2c6ee7c99d09318f8dd713e89e01a18"
+
+fun sha256(file: File): String {
+    val digest = MessageDigest.getInstance("SHA-256")
+    DigestInputStream(file.inputStream(), digest).use { it.transferTo(OutputStream.nullOutputStream()) }
+    return HexFormat.of().formatHex(digest.digest())
+}
 val mainOutput = sourceSets.main.get().output
 val stockProvider = sourceSets.create("stockProvider") {
     compileClasspath += mainOutput + sourceSets.main.get().compileClasspath +
@@ -53,9 +64,7 @@ val verifyStockProviderInput = tasks.register("verifyStockProviderInput") {
     doLast {
         val jar = limboReference.asFile
         check(jar.isFile) { "Missing ${jar.name} in ref/; see docs/zh-CN/development/build.md" }
-        val digest = MessageDigest.getInstance("SHA-256")
-        DigestInputStream(jar.inputStream(), digest).use { it.transferTo(OutputStream.nullOutputStream()) }
-        check(HexFormat.of().formatHex(digest.digest()) == limboSha256) { "Changed LimboAPI stock reference: $jar" }
+        check(sha256(jar) == limboSha256) { "Changed LimboAPI stock reference: $jar" }
     }
 }
 tasks.named("compileStockProviderKotlin") { dependsOn(verifyStockProviderInput, tasks.named("classes")) }
@@ -66,17 +75,22 @@ val stockProviderJar = tasks.register<com.github.jengelman.gradle.plugins.shadow
     isPreserveFileTimestamps = false
     isReproducibleFileOrder = true
     from(mainOutput, stockProvider.output)
+    from(gatewayTemplate)
+    manifest.attributes("Main-Class" to gatewayCli)
     configurations = listOf(project.configurations.runtimeClasspath.get())
     relocate("com.google.gson", "com.LZAlien.lASVCPlugin.libs.gson")
     mergeServiceFiles()
 }
 val stockArchive = stockProviderJar.flatMap { it.archiveFile }
-tasks.register("verifyStockProviderJar") {
+val verifyStockProviderJar = tasks.register("verifyStockProviderJar") {
     group = "verification"
     description = "Build and verify the stock deployment archive without starting Velocity"
+    val pluginVersion = project.version.toString()
     val stockClasses = files(mainOutput.classesDirs, stockProvider.output.classesDirs)
     inputs.file(stockArchive)
+    inputs.file(gatewayTemplate)
     inputs.files(stockClasses)
+    inputs.property("version", pluginVersion)
     doLast {
         val pluginClass = "com.LZAlien.lASVCPlugin.LASVCPlugin"
         val providerClass = "com.LZAlien.lASVCPlugin.provider.stock.StockVelocityProvider"
@@ -91,10 +105,16 @@ tasks.register("verifyStockProviderJar") {
             "org/intellij/lang/annotations/",
             "org/jetbrains/annotations/",
         )
-        ZipFile(stockArchive.get().asFile).use { jar ->
+        JarFile(stockArchive.get().asFile).use { jar ->
+            check(jar.manifest?.mainAttributes?.getValue("Main-Class") == gatewayCli) {
+                "Stock archive must expose the offline gateway configuration CLI"
+            }
             val files = jar.entries().asSequence().filterNot { it.isDirectory }.map { it.name }.toList()
             val entries = files.toSet()
             check(entries.size == files.size) { "Stock archive contains duplicate entries" }
+            val template = jar.getEntry(gatewayTemplate.asFile.name)
+            check(template != null && jar.getInputStream(template).use { it.readAllBytes() }
+                .contentEquals(gatewayTemplate.asFile.readBytes())) { "Stock archive has no matching gateway config template" }
             check(files.filter { it.startsWith("META-INF/services/") } == listOf(providerService)) {
                 "Stock archive must declare only the GatewayNativeProvider service"
             }
@@ -102,7 +122,7 @@ tasks.register("verifyStockProviderJar") {
                 lines.map { it.substringBefore('#').trim() }.filter { it.isNotEmpty() }.toList()
             }
             check(providers == listOf(providerClass)) { "Expected exactly one stock gateway provider; found $providers" }
-            for (className in listOf(pluginClass, providerClass)) {
+            for (className in listOf(pluginClass, providerClass, gatewayCli)) {
                 check("${className.replace('.', '/')}.class" in entries) { "Missing stock class: $className" }
             }
             check("velocity-plugin.json" in entries) { "Missing Velocity plugin descriptor" }
@@ -112,6 +132,7 @@ tasks.register("verifyStockProviderJar") {
             check(descriptor["id"] == "lasvcplugin" && descriptor["main"] == pluginClass) {
                 "Invalid Velocity plugin entry point"
             }
+            check(descriptor["version"] == pluginVersion) { "Invalid Velocity plugin version: ${descriptor["version"]}" }
             check(descriptor["dependencies"] == listOf(mapOf("id" to "limboapi", "optional" to true))) {
                 "Stock must use an external, optional runtime LimboAPI"
             }
@@ -131,6 +152,44 @@ tasks.register("verifyStockProviderJar") {
     }
 }
 
+val stockMetadata = tasks.register("stockMetadata") {
+    val pluginVersion = project.version.toString()
+    val metadata = layout.buildDirectory.dir("generated/stock-delivery")
+    inputs.file(stockArchive)
+    inputs.property("pluginVersion", pluginVersion)
+    inputs.property("velocityVersion", velocityApiVersion)
+    inputs.property("limboSha256", limboSha256)
+    outputs.dir(metadata)
+    doLast {
+        val jar = stockArchive.get().asFile
+        val digest = sha256(jar)
+        val output = metadata.get().asFile
+        output.mkdirs()
+        output.resolve("${jar.name}.sha256").writeText("$digest  ${jar.name}\n")
+        val version = mapOf(
+            "schemaVersion" to 1,
+            "pluginVersion" to pluginVersion,
+            "minimumJava" to 25,
+            "gatewayConfigFormat" to 1,
+            "laslogCandidateVersion" to "0.1.0-rc.2",
+            "artifact" to mapOf("filename" to jar.name, "sha256" to digest),
+            "velocity" to mapOf("version" to velocityApiVersion, "build" to 22,
+                "sha256" to "bff15036c6a43f0db66600ee405407aa71e95fbf05d692e35e8ab364c7c9083d"),
+            "limboapi" to mapOf("filename" to limboReference.asFile.name, "modrinthVersionId" to "aVJOZwdS",
+                "sha256" to limboSha256, "requiredForDefaultWaiting" to true),
+        )
+        output.resolve("version.json").writeText(JsonOutput.prettyPrint(JsonOutput.toJson(version)) + "\n")
+    }
+}
+
+tasks.register<Sync>("stockDelivery") {
+    group = "build"
+    description = "Prepare the verified stock JAR, config template, checksum, metadata and operator instructions"
+    dependsOn(verifyStockProviderJar)
+    from(stockArchive, gatewayTemplate, stockInstructions, stockMetadata)
+    into(layout.buildDirectory.dir("stock-delivery"))
+}
+
 // The stock-flow observer is a standalone Paper plugin, not part of either Velocity JAR.
 val paperApi = layout.buildDirectory.file("stock-flow/paper-api/paper-api-26.2.build.92-stable.jar")
 val viaVersion = layout.projectDirectory.file("ref/ViaVersion-5.11.1-SNAPSHOT.jar")
@@ -146,9 +205,7 @@ val verifyPaperObserverInputs = tasks.register("verifyPaperObserverInputs") {
             viaVersion.asFile to "c40e43397d83de8a715e5763556cad7377b9efd94a1b2ea8ffce0fb46de4e15a"
         )) {
             check(path.isFile) { "Missing Paper observer input: $path (see docs/zh-CN/verification/laslog-integration.md)" }
-            val digest = MessageDigest.getInstance("SHA-256")
-            DigestInputStream(path.inputStream(), digest).use { it.transferTo(OutputStream.nullOutputStream()) }
-            check(HexFormat.of().formatHex(digest.digest()) == expected) { "Changed Paper observer input: $path" }
+            check(sha256(path) == expected) { "Changed Paper observer input: $path" }
         }
     }
 }

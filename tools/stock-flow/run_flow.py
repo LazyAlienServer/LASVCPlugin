@@ -19,6 +19,7 @@ import uuid
 
 ROOT = Path(__file__).resolve().parents[2]
 LIBS = ROOT / 'build/libs'
+PLUGIN_ARTIFACT_PREFIX = 'LASVCPlugin-1.1.0-rc.2'
 REF = ROOT / 'ref'
 CLIENT = Path(__file__).with_name('transfer-client.cjs')
 NAME = 'StockPaperFlow'
@@ -401,11 +402,11 @@ def main():
     args.out = args.out.resolve(strict=True)
     require(os.environ.get('LASLOG_STOCK_ACCEPT_PAPER_EULA') == 'true', 'Acknowledge Paper/Minecraft EULA with LASLOG_STOCK_ACCEPT_PAPER_EULA=true before starting this isolated run')
     inputs = {
-        'plugin': pinned(LIBS / 'LASVCPlugin-1.0.0-activity.1-stock-all.jar', args.plugin_sha256),
+        'plugin': pinned(LIBS / f'{PLUGIN_ARTIFACT_PREFIX}-stock-all.jar', args.plugin_sha256),
         'velocity': pinned(Path(os.environ['LASLOG_STOCK_VELOCITY_JAR']), VELOCITY_SHA),
         'limbo': pinned(REF / 'limboapi-1.1.27-SNAPSHOT.jar', LIMBO_SHA),
         'paper': pinned(Path(os.environ['LASLOG_STOCK_PAPER_JAR']), PAPER_SHA),
-        'observer': (LIBS / 'LASVCPlugin-1.0.0-activity.1-paper-observer.jar').resolve(strict=True),
+        'observer': (LIBS / f'{PLUGIN_ARTIFACT_PREFIX}-paper-observer.jar').resolve(strict=True),
         'via': [pinned(REF / name, sha) for name, sha in VIA.items()],
         'cache': json.loads(pinned(Path(os.environ['LASLOG_STOCK_PAPER_CACHE_MANIFEST']), os.environ['LASLOG_STOCK_PAPER_CACHE_MANIFEST_SHA256']).read_text(encoding='utf-8'))['files'],
     }

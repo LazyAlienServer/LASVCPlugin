@@ -1,5 +1,7 @@
 package com.LZAlien.lASVCPlugin.gateway.login
 
+import com.LZAlien.lASVCPlugin.gateway.runtime.GatewayStartupFailure
+import com.LZAlien.lASVCPlugin.gateway.runtime.GatewayStartupHint
 import java.io.*
 import java.net.URI
 import java.nio.ByteBuffer
@@ -47,7 +49,7 @@ class NativeClosureJournal(
         for (path in listOf(snapshot, temporary, folder.resolve("native-closures.lock"))) require(!Files.isSymbolicLink(path))
         lockChannel = FileChannel.open(folder.resolve("native-closures.lock"), StandardOpenOption.CREATE, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)
         try {
-            writerLock = lockChannel.tryLock() ?: throw IllegalStateException("Native closure journal already owned")
+            writerLock = lockChannel.tryLock() ?: throw GatewayStartupFailure(GatewayStartupHint.JOURNAL_LOCKED)
             try {
                 if (Files.exists(snapshot, LinkOption.NOFOLLOW_LINKS)) load() else {
                     check(!Files.exists(temporary, LinkOption.NOFOLLOW_LINKS)) { "Uncommitted initial closure snapshot" }
@@ -94,7 +96,9 @@ class NativeClosureJournal(
         check(MessageDigest.isEqual(MessageDigest.getInstance("SHA-256").digest(payload), bytes.copyOfRange(bytes.size - 32, bytes.size))) { "Native closure snapshot corrupt" }
         DataInputStream(ByteArrayInputStream(payload)).use { input ->
             check(input.readInt() == MAGIC && input.readInt() == 1)
-            check(input.readUTF() == endpoint.toASCIIString() && uuid(input) == gatewayId) { "Native closure journal owner/endpoint mismatch" }
+            if (input.readUTF() != endpoint.toASCIIString() || uuid(input) != gatewayId) {
+                throw GatewayStartupFailure(GatewayStartupHint.JOURNAL_OWNER)
+            }
             val count = input.readInt(); check(count in 0..limits.maximumRecords)
             repeat(count) {
                 val operation = uuid(input); val handle = uuid(input); val seconds = input.readLong(); val nanos = input.readInt()

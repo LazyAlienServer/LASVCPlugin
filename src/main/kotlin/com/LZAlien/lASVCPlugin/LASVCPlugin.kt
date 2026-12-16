@@ -1,7 +1,9 @@
 package com.LZAlien.lASVCPlugin
 
+import com.LZAlien.lASVCPlugin.gateway.runtime.GatewayConfigurationFailure
 import com.LZAlien.lASVCPlugin.gateway.runtime.GatewayRuntime
 import com.LZAlien.lASVCPlugin.gateway.runtime.GatewaySettings
+import com.LZAlien.lASVCPlugin.gateway.runtime.GatewayStartupFailure
 import com.google.gson.Gson
 import com.google.inject.Inject
 import com.velocitypowered.api.event.EventTask
@@ -40,8 +42,13 @@ class LASVCPlugin @Inject constructor(
             }
             runtime = active
             logger.info("LASLOG gateway started with native provider {} and Velocity endpoint discovery", active.providerId)
-        } catch (_: Throwable) {
-            logger.error("LASLOG gateway startup failed; check gateway.properties,credential environment,native provider and provisioned journal. New login/transfers are refused.")
+        } catch (failure: Throwable) {
+            val diagnostic = when (failure) {
+                is GatewayConfigurationFailure, is GatewayStartupFailure -> failure.message
+                else -> "Unexpected initialization failure; check the stock install and Velocity logs."
+            }
+            // Never log arbitrary exception messages, causes, paths, config values or environment values.
+            logger.error("LASLOG gateway startup failed: {} New login/transfers are refused.", diagnostic)
         }
     }
 

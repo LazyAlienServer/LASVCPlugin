@@ -34,21 +34,28 @@ class StockVelocityProvider : GatewayNativeProvider {
 
     override fun prepare(proxy: ProxyServer, settings: GatewaySettings, waitingServer: RegisteredServer?,
                          observations: BiConsumer<String, Map<String, Any>>): GatewayPlatform {
-        pin(proxy, "bff15036c6a43f0db66600ee405407aa71e95fbf05d692e35e8ab364c7c9083d")
-        val limbo = proxy.pluginManager.getPlugin("limboapi").orElse(null)?.instance?.orElseThrow()
-        require(waitingServer != null || limbo != null) { "LimboAPI required when waiting-server is omitted" }
-        if (limbo != null) pin(limbo, "1011bd362a6e9c3de5e6a2d7f8e59065f2c6ee7c99d09318f8dd713e89e01a18")
+        pin(proxy, "bff15036c6a43f0db66600ee405407aa71e95fbf05d692e35e8ab364c7c9083d", GatewayStartupHint.VELOCITY_PIN)
+        val limboPlugin = proxy.pluginManager.getPlugin("limboapi").orElse(null)
+        val limbo = limboPlugin?.instance?.orElse(null)
+        if (limbo == null && (waitingServer == null || limboPlugin != null)) {
+            throw GatewayStartupFailure(GatewayStartupHint.LIMBO_MISSING)
+        }
+        if (limbo != null) {
+            pin(limbo, "1011bd362a6e9c3de5e6a2d7f8e59065f2c6ee7c99d09318f8dd713e89e01a18", GatewayStartupHint.LIMBO_PIN)
+        }
         return StockPlatform(proxy, settings, waitingServer, limbo, observations)
     }
 
-    private fun pin(instance: Any, expected: String) {
-        val path = Path.of(instance.javaClass.protectionDomain.codeSource.location.toURI())
-        require(Files.isRegularFile(path)) { "Stock gateway requires the pinned distribution JARs" }
-        val digest = MessageDigest.getInstance("SHA-256")
-        DigestInputStream(Files.newInputStream(path), digest).use { stream ->
-            stream.transferTo(java.io.OutputStream.nullOutputStream())
-        }
-        require(HexFormat.of().formatHex(digest.digest()) == expected) { "Stock gateway distribution digest mismatch" }
+    private fun pin(instance: Any, expected: String, hint: GatewayStartupHint) {
+        val valid = try {
+            val path = Path.of(instance.javaClass.protectionDomain.codeSource.location.toURI())
+            val digest = MessageDigest.getInstance("SHA-256")
+            Files.isRegularFile(path) && DigestInputStream(Files.newInputStream(path), digest).use { stream ->
+                stream.transferTo(java.io.OutputStream.nullOutputStream())
+                HexFormat.of().formatHex(digest.digest()) == expected
+            }
+        } catch (_: Exception) { false }
+        if (!valid) throw GatewayStartupFailure(hint)
     }
 }
 
@@ -132,7 +139,7 @@ private class StockPlatform(
             }
         }
         val commands = proxy.commandManager
-        require(!commands.hasCommand("laslog")) { "LASLOG command already registered" }
+        if (commands.hasCommand("laslog")) throw GatewayStartupFailure(GatewayStartupHint.COMMAND_CONFLICT)
         val meta = commands.metaBuilder("laslog").plugin(owner).build()
         if (limbo != null) {
             if (external == null) limbo.configure(Math.toIntExact(settings.login.maximumWaiting.toMillis()), meta, command)
