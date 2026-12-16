@@ -2,7 +2,7 @@
 
 ## 中文
 
-LASVCPlugin `1.1.0-rc.1` 的 `stock-all` 包使用现有 LASLOG 网关地址和机器 Bearer；无需新增插件配置。LASLOG 的活动统计默认关闭。不支持或未启用上报时，插件会退避，不阻塞登录、确认、转服或关闭连接。上报使用独立的 HTTP 客户端和后台任务，不使用 WebSocket。
+LASVCPlugin `1.1.0-rc.2` 的 `stock-all` 包使用现有 LASLOG 网关地址和机器 Bearer；无需新增插件配置。LASLOG 的活动统计默认关闭。不支持或未启用上报时，插件会退避，不阻塞登录、确认、转服或关闭连接。上报使用独立的 HTTP 客户端和后台任务，不使用 WebSocket。
 
 | 请求 | 请求体 | 成功响应数据 |
 | --- | --- | --- |
@@ -19,7 +19,7 @@ LASVCPlugin `1.1.0-rc.1` 的 `stock-all` 包使用现有 LASLOG 网关地址和�
 
 ## English
 
-The LASVCPlugin `1.1.0-rc.1` `stock-all` JAR uses the existing LASLOG gateway address and machine bearer. No new plugin setting is required. LASLOG activity statistics are disabled by default. If reporting is unavailable or disabled, the plugin backs off without blocking login, confirmation, transfer or connection closure. Reporting uses a separate HTTP client and background task, not WebSocket.
+The LASVCPlugin `1.1.0-rc.2` `stock-all` JAR uses the existing LASLOG gateway address and machine bearer. No new plugin setting is required. LASLOG activity statistics are disabled by default. If reporting is unavailable or disabled, the plugin backs off without blocking login, confirmation, transfer or connection closure. Reporting uses a separate HTTP client and background task, not WebSocket.
 
 | Request | JSON body | Successful response data |
 | --- | --- | --- |

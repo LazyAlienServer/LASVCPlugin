@@ -1,6 +1,6 @@
 # 开发：源码、工程规范与构建
 
-本仓是单一 Kotlin/JVM Gradle 项目。`main`、`stockProvider`、`test` 和 `paperObserver` 是源码集，不是子项目；任务、依赖和产物以 [`build.gradle.kts`](../../../build.gradle.kts) 为准。
+本页用于源码开发；安装现成发布包无需 Gradle，见[运维手册](../operations/configuration.md)。本仓是单一 Kotlin/JVM Gradle 项目。`main`、`stockProvider`、`test` 和 `paperObserver` 是源码集，不是子项目；任务、依赖和产物以 [`build.gradle.kts`](../../../build.gradle.kts) 为准。
 
 | 入口 | 职责与依赖 |
 | --- | --- |
@@ -29,15 +29,21 @@ Unix 使用 `./gradlew`。已解析依赖时可加 `--offline`。标准构建不
 
 ## 官方 Velocity 配套构建
 
-在隔离副本的 `ref/` 中放置唯一允许的 stock 外部编译参考：LimboAPI `limboapi-1.1.27-SNAPSHOT.jar`。取 [Modrinth 固定版本 `aVJOZwdS`](https://modrinth.com/plugin/limboapi/version/aVJOZwdS)（上游 [`013034d`](https://github.com/Elytrium/LimboAPI/commit/013034de70f41f611f388e9c73e1a677e41b7870)）的[固定文件](https://cdn.modrinth.com/data/TZOteSf2/versions/aVJOZwdS/limboapi-1.1.27-SNAPSHOT.jar)，或使用同字节的已审参考。SHA-256：`1011bd362a6e9c3de5e6a2d7f8e59065f2c6ee7c99d09318f8dd713e89e01a18`。文件名虽含 `SNAPSHOT`，不能从浮动的开发发布、同名 Maven 坐标或未审镜像取替代品。缺失或散列不符会在 `verifyStockProviderInput` 失败。
+在隔离副本的 `ref/` 中放置[运维手册指定的固定 LimboAPI](../operations/configuration.md#固定制品)，文件名必须为 `limboapi-1.1.27-SNAPSHOT.jar`（上游 [`013034d`](https://github.com/Elytrium/LimboAPI/commit/013034de70f41f611f388e9c73e1a677e41b7870)）。即便只计划运行专用后端等候，源码构建也需要这份编译参考；缺失或散列不符会在 `verifyStockProviderInput` 失败。
 
 ```powershell
 .\gradlew.bat verifyStockProviderJar --no-daemon --console=plain
 ```
 
-`stockProviderJar` 生成 `build/libs/LASVCPlugin-1.1.0-rc.1-stock-all.jar`；`verifyStockProviderJar` 构建并检查唯一的 Velocity 入口、描述符版本、唯一的 stock 提供者和服务描述符，拒绝额外平台 API、测试类和 Paper 观察器。[插件 CI](../../../.github/workflows/build.yml)在独立作业从固定地址取参考，从干净输出目录构建两次并比较 JAR 的 SHA-256；通过后仅上传该 JAR 和 `LASVCPlugin-1.1.0-rc.1-stock-all.jar.sha256`，供维护者手动发布，不自动创建预发布。把两个文件放在同一目录后执行 `sha256sum --check --strict LASVCPlugin-1.1.0-rc.1-stock-all.jar.sha256` 核对。只在隔离检出中执行两次 `clean verifyStockProviderJar --no-build-cache` 以复现比较；不要清理已有运行树。
+`stockProviderJar` 生成 `build/libs/LASVCPlugin-1.1.0-rc.2-stock-all.jar`。`verifyStockProviderJar` 检查插件入口、描述符版本、唯一的适配实现、服务描述符及内置配置模板，拒绝混入平台 API、测试类和 Paper 观察器。
 
-该制品仅对应官方 Velocity **4.1.0 build 22**（SHA-256 `bff15036c6a43f0db66600ee405407aa71e95fbf05d692e35e8ab364c7c9083d`）。默认虚拟等候需在运行时另装同一固定 LimboAPI；专用后端等候运行时可不安装 LimboAPI，构建仍需这份参考。不要编译、重打包或补丁 Velocity。启动与限制见[配置和运行](../operations/configuration.md)。
+```powershell
+.\gradlew.bat stockDelivery --no-daemon --console=plain
+```
+
+`build/stock-delivery/` 包含经过验证的 stock JAR、`gateway.properties.example`、JAR 的 `.sha256`、`version.json` 和中文安装更新说明。[插件 CI](../../../.github/workflows/build.yml)比较两次 `clean stockDelivery --no-build-cache` 的 JAR 散列，一致后才上传交付包，不创建 GitHub Release。可在隔离检出同样复查（第一次的散列存到 `build/` 外）；不要清理已有运行树。
+
+仅面向[指定字节的官方 Velocity](../operations/configuration.md#固定制品)，不编译、重打包或补丁 Velocity。
 
 ## 验证边界
 

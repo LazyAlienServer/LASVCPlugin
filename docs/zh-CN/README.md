@@ -2,19 +2,17 @@
 
 ## 登录与选服
 
-连接管理员提供的 Velocity 地址；如果游戏内要求确认，请保持当前连接，用游戏内链接在站点完成浏览器确认。不要转发确认链接。未收到有效链接时可在等待状态使用 `/laslog link retry`（重试递送）或 `/laslog link replace`（更换）；重连需要为新连接完成所要求的确认。
-
-在默认 Limbo 等候中确认后，原连接恢复首次选服；在专用等候服确认后，留在原等候服，按代理权限使用 `/server <服务器>` 发起新的目标请求。确认只验证当前连接；如游戏拒绝进入，在 LASLOG [核对该服当前访问资格](https://github.com/LazyAlienServer/LASLOG/blob/develop/docs/zh-CN/servers/player-access.md)，不要把等待状态、在线记录或浏览器确认当成准入。
+1. 连接管理员提供的 Velocity 地址。如果游戏内要求确认，保持当前连接，点击聊天中的链接，在 LASLOG 网页完成确认。不要转发确认链接。
+2. 未收到有效链接，可在等候状态用 `/laslog link retry` 重新接收，或用 `/laslog link replace` 更换。连接已断开或等候超时，须重连后按新连接的提示操作，旧链接不能确认新连接。
+3. 使用 Limbo 等候时，确认后原连接继续首次选服；使用专用等候服时，确认后游戏会提示用 `/server <服务器>`，原连接不会自动转服。只有实际进入可用的游戏服才算到服。网页确认不是入服许可；如被拒绝，请在 LASLOG [核对目标服访问资格](https://github.com/LazyAlienServer/LASLOG/blob/v0.1.0-rc.1/docs/zh-CN/servers/player-access.md)。
 
 ## 登记与绑定
 
-在 LASLOG 管理服务器、规则、白名单与封禁。需要接入代理时，请有相应 LASLOG 权限的管理员[登记网关、发现并绑定端点](https://github.com/LazyAlienServer/LASLOG/blob/develop/docs/zh-CN/gateway/register-and-bind.md)，由代理运维保管凭据并配置运行。分别核对端点存在及绑定、目标准入、玩家实际到服；发现和绑定不部署游戏后端，也不授予玩家访问资格。
+在 LASLOG 管理服务器、规则、白名单和封禁。由有相应权限的管理员[登记网关并绑定发现的端点](https://github.com/LazyAlienServer/LASLOG/blob/v0.1.0-rc.1/docs/zh-CN/gateway/register-and-bind.md)，代理运维负责保管凭据和配置 Velocity。发现不等于绑定；绑定不部署后端，也不给玩家授权。验收时分别核对端点已绑定、当次请求获准、玩家实际到服。
 
 ## 安装与验收
 
-1. 在[构建说明](development/build.md#官方-velocity-配套构建)核对官方 Velocity 版本、候选 `LASVCPlugin-1.1.0-rc.1-stock-all.jar` 的 SHA-256 和固定 LimboAPI；默认使用虚拟等候，要用独立后端则显式设置 `waiting-server`。不支持 `AUTO` 等候。
-2. 根据[运行手册](operations/configuration.md)和[配置样例](../../config/gateway.properties.example)设置网关 HTTPS、凭据环境变量、受保护的 journal 和等候模式。应用前阅读拒绝、失联和关闭证据边界。
-3. 需要观测在线及游玩时长时，按 [LASLOG 活动运行手册](https://github.com/LazyAlienServer/LASLOG/blob/develop/docs/zh-CN/operations/runbook.md#启用-minecraft-活动统计)配置和验收；默认关闭，插件无独立开关。见[上报协议](../activity-protocol.md#中文)。
+按[运维手册](operations/configuration.md)下载和校验发布包、选择等候方式、配置网关并验收，无需构建源码。需要 Minecraft 在线和游玩时长统计时，按 [LASLOG 运行手册](https://github.com/LazyAlienServer/LASLOG/blob/v0.1.0-rc.1/docs/zh-CN/operations/runbook.md#启用-minecraft-活动统计)启用和验收。此功能默认关闭，插件无独立开关；具体见[上报协议](../activity-protocol.md#中文)。
 
 ## 修改与验证
 

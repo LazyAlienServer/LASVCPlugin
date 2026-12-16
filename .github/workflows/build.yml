@@ -10,6 +10,7 @@ on:
       - 'gradle/**'
       - 'gradlew'
       - 'gradlew.bat'
+      - 'config/**'
       - 'src/**'
       - '!src/**/*.md'
   push:
@@ -38,8 +39,6 @@ jobs:
   verify-stock:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    env:
-      STOCK_JAR: LASVCPlugin-1.1.0-rc.1-stock-all.jar
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -59,17 +58,14 @@ jobs:
       - name: Verify the archive and reproduce its bytes from a clean build
         shell: bash
         run: |
-          checksum="$RUNNER_TEMP/$STOCK_JAR.sha256"
-          ./gradlew clean verifyStockProviderJar --no-build-cache --no-daemon --console=plain
-          (cd build/libs && sha256sum -- "$STOCK_JAR") > "$checksum"
-          ./gradlew clean verifyStockProviderJar --no-build-cache --no-daemon --console=plain
-          (cd build/libs && sha256sum --check --strict "$checksum")
-          mv -- "$checksum" build/libs/
-      - name: Upload only the verified stock archive and its checksum
+          checksum="$RUNNER_TEMP/stock.sha256"
+          ./gradlew clean stockDelivery --no-build-cache --no-daemon --console=plain
+          (cd build/stock-delivery && sha256sum -- *-stock-all.jar) > "$checksum"
+          ./gradlew clean stockDelivery --no-build-cache --no-daemon --console=plain
+          (cd build/stock-delivery && sha256sum --check --strict "$checksum" && cmp -- "$checksum" *-stock-all.jar.sha256)
+      - name: Upload the verified stock delivery bundle
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ env.STOCK_JAR }}-verified
-          path: |
-            build/libs/${{ env.STOCK_JAR }}
-            build/libs/${{ env.STOCK_JAR }}.sha256
+          name: LASVCPlugin-stock-delivery
+          path: build/stock-delivery/
           if-no-files-found: error

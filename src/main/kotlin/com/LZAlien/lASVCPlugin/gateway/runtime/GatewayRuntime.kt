@@ -3,7 +3,10 @@ package com.LZAlien.lASVCPlugin.gateway.runtime
 import com.LZAlien.lASVCPlugin.gateway.GatewayHttpTransport
 import com.LZAlien.lASVCPlugin.gateway.login.*
 import com.velocitypowered.api.proxy.ProxyServer
+import java.nio.channels.OverlappingFileLockException
+import java.nio.file.AccessDeniedException
 import java.time.Clock
+import java.util.ServiceConfigurationError
 import java.util.ServiceLoader
 import java.util.UUID
 import java.util.concurrent.*
@@ -43,24 +46,24 @@ class GatewayRuntime private constructor(
     companion object {
         fun start(owner: Any, proxy: ProxyServer, settings: GatewaySettings,
                   environment: Map<String, String>, observations: BiConsumer<String, Map<String, Any>>): GatewayRuntime {
-            val providers = ServiceLoader.load(GatewayNativeProvider::class.java, GatewayNativeProvider::class.java.classLoader).toList()
-            require(providers.size == 1) { "Install the stock-all plugin JAR with exactly one gateway provider" }
+            val providers = try {
+                ServiceLoader.load(GatewayNativeProvider::class.java, GatewayNativeProvider::class.java.classLoader).toList()
+            } catch (_: ServiceConfigurationError) {
+                throw GatewayStartupFailure(GatewayStartupHint.STOCK_PACKAGE)
+            }
+            if (providers.size != 1) throw GatewayStartupFailure(GatewayStartupHint.STOCK_PACKAGE)
             return start(owner, proxy, settings, environment, observations, providers.single())
         }
 
         internal fun start(owner: Any, proxy: ProxyServer, settings: GatewaySettings,
                            environment: Map<String, String>, observations: BiConsumer<String, Map<String, Any>>,
                            provider: GatewayNativeProvider): GatewayRuntime {
-            require(environment["LASLOG_SCOPED_END_ENABLED"] != "true" && "LASLOG_SOURCE_PROVENANCE" !in environment) {
-                "Scoped END and network source reporting are unsupported"
-            }
-            val credential = GatewayServiceCredential(environment[settings.credentialEnvironment]
-                ?: throw IllegalArgumentException("Gateway credential environment is missing"))
+            val credential = settings.startupCredential(environment)
             val waitingServer = settings.waitingServer?.let { name ->
-                requireNotNull(proxy.getServer(name).orElse(null)?.takeIf { it.serverInfo.name == name }) {
-                    "waiting-server must exactly match a Velocity registered server name"
-                }
+                proxy.getServer(name).orElse(null)?.takeIf { it.serverInfo.name == name }
+                    ?: throw GatewayConfigurationFailure("waiting-server must exactly match a Velocity [servers] name; omit it for pinned LimboAPI.")
             }
+            settings.checkJournalDirectory()
             val cleanup = ArrayDeque<() -> Unit>()
             try {
                 val clock = Clock.systemUTC()
@@ -76,13 +79,25 @@ class GatewayRuntime private constructor(
                 val discovery = GatewayEndpointDiscovery(proxy, settings.backend, credential, serviceHttp, backend,
                     waitingServer?.serverInfo?.name, waitingServer?.serverInfo?.address)
                     .also { cleanup.addFirst { it.close() } }
-                val journal = NativeClosureJournal(settings.journalDirectory, settings.backend,
-                    UUID.fromString(environment.getValue(settings.credentialEnvironment).substringBefore('.')), settings.closures)
+                val journal = try {
+                    NativeClosureJournal(settings.journalDirectory, settings.backend,
+                        UUID.fromString(credential.value.substringBefore('.')), settings.closures)
+                } catch (_: OverlappingFileLockException) {
+                    throw GatewayStartupFailure(GatewayStartupHint.JOURNAL_LOCKED)
+                } catch (_: AccessDeniedException) {
+                    throw GatewayStartupFailure(GatewayStartupHint.JOURNAL_PERMISSIONS)
+                } catch (failure: Exception) {
+                    if (failure is GatewayStartupFailure) throw failure
+                    throw GatewayStartupFailure(GatewayStartupHint.JOURNAL_OPEN)
+                }
                 val journalCleanup = { journal.close() }; cleanup.addFirst(journalCleanup)
                 val closureBackend = HttpLoginBackend(settings.backend, credential, closureHttp, clock)
                 val closures = DurableNativeClosureLifecycle(journal, closureBackend, closureBackend, clock, settings.closures)
                 cleanup.remove(journalCleanup); cleanup.addFirst { closures.close() }
-                val platform = provider.prepare(proxy, settings, waitingServer, observations); cleanup.addFirst { platform.close() }
+                val platform = initializeProvider(GatewayStartupHint.PROVIDER_PREPARE) {
+                    provider.prepare(proxy, settings, waitingServer, observations)
+                }
+                cleanup.addFirst { platform.close() }
                 val core = LoginCoordinator(backend, discovery, platform.waiting, discovery.names().associateWith { it }, settings.confirmationOrigin,
                     settings.login, clock, services, EndObserver { value ->
                         observations.accept("CONNECTION_END", mapOf("status" to value.status.name))
@@ -104,7 +119,9 @@ class GatewayRuntime private constructor(
                 val execution = GatewayExecutionPoller(observed, core, settings.executionWait, settings.executionInterval,
                     settings.executionTimeout, settings.executionBatch)
                 cleanup.addFirst { execution.close() }
-                platform.register(owner, core, closures, services, confirmations)
+                initializeProvider(GatewayStartupHint.PROVIDER_REGISTER) {
+                    platform.register(owner, core, closures, services, confirmations)
+                }
                 discovery.start(core, settings.endpointInterval)
                 val activityHttp = GatewayHttpTransport(settings.httpTimeout, 65_536)
                 val activity = ActivityPublisher(core, HttpLoginBackend(settings.backend, credential, activityHttp, clock), activityHttp)
@@ -116,6 +133,15 @@ class GatewayRuntime private constructor(
                 cleanup.forEach { action -> try { action() } catch (_: Exception) { } }
                 throw failure
             }
+        }
+
+        private inline fun <T> initializeProvider(hint: GatewayStartupHint, action: () -> T): T = try {
+            action()
+        } catch (failure: Exception) {
+            if (failure is GatewayStartupFailure) throw failure
+            throw GatewayStartupFailure(hint)
+        } catch (_: LinkageError) {
+            throw GatewayStartupFailure(hint)
         }
     }
 }

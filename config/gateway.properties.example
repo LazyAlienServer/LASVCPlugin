@@ -1,41 +1,41 @@
-# Install as plugins/lasvcplugin/gateway.properties after replacing every placeholder.
-# Install LASVCPlugin-1.1.0-rc.1-stock-all.jar only on official Velocity 4.1.0 build 22.
-# Default waiting requires the pinned LimboAPI. There is no AUTO waiting mode.
-# Provision journal-directory with protected local ownership/permissions first.
-# The Bearer value belongs only in the named environment variable,never in this file.
-# Scoped END and network source reporting are unavailable on this provider; leave them disabled.
+# 安装到 plugins/lasvcplugin/gateway.properties（UTF-8）。常规安装只需替换下方两个 URL。
+# 在 LASLOG 网页 /admin/gateways 完成近期密码验证，登记空网关并保管一次性交付的凭据。
+# 凭据原值只通过秘密存储注入 Velocity 进程环境；本文件仅写变量名。不要加 Bearer 前缀。
+# 启动并发现 Velocity 游戏端点后，回到 LASLOG 显式绑定到启用的业务服务器。
+# format=1 的必填参数均显式填写；下列超时和容量是小规模起步值，不是运行时默认值。
 format=1
-# Only use direct if Velocity receives the original Minecraft handshake and Login Start.
-# Do not put a Minecraft proxy or translator in front of it, or enable HAProxy PROXY protocol.
+# Minecraft 客户端须直连 Velocity：不要用前置代理、入站转译或 HAProxy PROXY 协议。
 login-ingress=direct
 backend-uri=https://<laslog-host>/api/v1/gateway/
+# 与 LASLOG 的 laslog.sso.public-origin（RC1 为 laslog.bff.public-origin）一致；只写 HTTPS 来源，不写站内路径。
 confirmation-origin=https://<laslog-browser-host>
 allow-loopback-http=false
 credential-environment=LASLOG_GATEWAY_CREDENTIAL
-# Gameplay targets are discovered from Velocity and explicitly bound in LASLOG.
-# Omit to use LimboAPI. Set only to the exact registered name of a dedicated, restricted waiting backend.
-# Keep the backend (and any aliases) out of Velocity try/forced-hosts and LASLOG gameplay bindings.
-# A configured but unavailable waiting backend rejects pending logins without fallback.
+# 省略 waiting-server：使用固定 LimboAPI，按安装指南设置 pre-limbo-profile-request-plugins。
+# 或指定 Velocity [servers] 的精确名称：后端只允许代理连接，不提供游戏权限或自动转服。
+# 等候服及其同地址别名不得加入 try、forced-hosts 或绑定为业务端点；不可用时不回退。
 # waiting-server=login
-# Optional plain chat text with exactly one {{clickable label}} for the browser confirmation link.
+# 可选：自定义确认提示，恰有一个 {{可点击标签}}。
 # confirmation-message=请登录 LASLOG {{验证当前连接}}
-http-timeout=<ISO-8601-duration>
-service-timeout=<ISO-8601-duration-at-least-http-timeout>
-transfer-timeout=<ISO-8601-duration>
-maximum-waiting=<ISO-8601-duration>
-maximum-connections=<1-through-128>
-service-threads=<positive-bound>
-service-queue=<positive-bound>
-confirmation-interval=<ISO-8601-duration>
-endpoint-interval=<ISO-8601-duration-between-PT0.1S-and-PT5M>
-execution-wait=<ISO-8601-duration>
-execution-interval=<ISO-8601-duration>
-execution-timeout=<ISO-8601-duration-greater-than-execution-wait>
-execution-batch=<1-through-100>
-journal-directory=<provisioned-local-directory>
-journal-maximum-records=<at-least-maximum-connections>
-journal-maximum-bytes=<1024-through-16777216>
-journal-retention=<ISO-8601-duration-at-most-90-days>
-journal-interval=<ISO-8601-duration>
-journal-request-timeout=<ISO-8601-duration>
-journal-batch=<positive-bound-at-most-journal-maximum-records>
+http-timeout=PT3S
+service-timeout=PT5S
+transfer-timeout=PT10S
+maximum-waiting=PT60S
+maximum-connections=16
+service-threads=4
+service-queue=32
+confirmation-interval=PT0.2S
+endpoint-interval=PT1S
+execution-wait=PT1S
+execution-interval=PT0.25S
+execution-timeout=PT5S
+execution-batch=16
+# 相对于本配置文件；预建并限制访问，每个网关独占。绝对 Windows 路径请用正斜线。
+journal-directory=journal
+journal-maximum-records=64
+journal-maximum-bytes=65536
+journal-retention=P1D
+journal-interval=PT0.25S
+journal-request-timeout=PT3S
+journal-batch=16
+# 不设置 LASLOG_SCOPED_END_ENABLED 或 LASLOG_SOURCE_PROVENANCE；官方适配器不支持这些功能。

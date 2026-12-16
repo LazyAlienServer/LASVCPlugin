@@ -1,6 +1,6 @@
 # LASVCPlugin 文档 / Documentation
 
-[简体中文任务指南](zh-CN/README.md)是当前使用入口。插件文档讲配置、构建和观察边界；权限、准入和回执契约由 [LASLOG](https://github.com/LazyAlienServer/LASLOG/tree/develop/specs) 维护。
+[简体中文任务指南](zh-CN/README.md)覆盖玩家和服务端管理员；安装发布包见[运维手册](zh-CN/operations/configuration.md)。权限、准入与回执契约由 [LASLOG](https://github.com/LazyAlienServer/LASLOG/tree/v0.1.0-rc.1/specs) 维护。
 
 | 要做什么 | 阅读 |
 | --- | --- |
@@ -15,3 +15,7 @@
 - [本地行为与制品验证](zh-CN/verification/login-core.md)：JUnit、回环 HTTP 夹具与静态 JAR 检查，不启动代理。
 - [官方 Velocity／LASLOG 隔离联调](zh-CN/verification/laslog-integration.md)：配对组件与独立环境，不使用现网身份或数据，不等于生产放行。
 - [定制代理与旧探针](zh-CN/verification/protocol-probes.md)、[Windows 持久测试](zh-CN/operations/local-management.md)：历史或受保护环境的参考，不是当前开发输入。
+
+## 开发范围与反馈
+
+当前开发与验证范围见[构建说明](zh-CN/development/build.md)和[隔离联调指南](zh-CN/verification/laslog-integration.md)；旧定制代理和其他部署组合不在本版支持声明内。在 [Issues](https://github.com/LazyAlienServer/LASVCPlugin/issues)跟踪缺陷与兼容性建议；反馈时附插件、Velocity、客户端版本、等候方式、复现步骤和脱敏日志，不附网关凭据或确认链接。

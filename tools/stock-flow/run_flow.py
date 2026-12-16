@@ -19,7 +19,7 @@ import uuid
 
 ROOT = Path(__file__).resolve().parents[2]
 LIBS = ROOT / 'build/libs'
-PLUGIN_ARTIFACT_PREFIX = 'LASVCPlugin-1.1.0-rc.1'
+PLUGIN_ARTIFACT_PREFIX = 'LASVCPlugin-1.1.0-rc.2'
 REF = ROOT / 'ref'
 CLIENT = Path(__file__).with_name('transfer-client.cjs')
 NAME = 'StockPaperFlow'
