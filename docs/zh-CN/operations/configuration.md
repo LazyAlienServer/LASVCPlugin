@@ -1,20 +1,20 @@
 # 配置和运行 LASVCPlugin
 
-本页用于安装尚未发布的 **v1.1.0-rc.2 候选**。从对应 CI 取得 `LASVCPlugin-stock-delivery`，或用[源码构建](../development/build.md#官方-velocity-配套构建)生成相同布局。拿到制品后无需源码或 Gradle。已发布的 [v1.1.0-rc.1](https://github.com/LazyAlienServer/LASVCPlugin/releases/tag/v1.1.0-rc.1) 不含下述 `init` 和 `preflight` 命令。
+本页以 **v1.1.0-rc.2** 为例。从对应 [GitHub Release](https://github.com/LazyAlienServer/LASVCPlugin/releases) 下载附件；若尚未发布，可用对应 CI 的 `LASVCPlugin-stock-delivery`，或用[源码构建](../development/build.md#官方-velocity-配套构建)生成交付包。拿到制品后无需源码或 Gradle。[v1.1.0-rc.1](https://github.com/LazyAlienServer/LASVCPlugin/releases/tag/v1.1.0-rc.1) 不含下述 `init` 和 `preflight` 命令。
 
 ## 官方 Velocity 联调
 
 ### 固定制品
 
-准备 JDK 25 和一套可访问、已启用网关的 LASLOG（本地配套候选 v0.1.0-rc.2）。插件只访问 LASLOG 网关 HTTP 接口，玩家用浏览器打开 LASLOG；不在插件配置 LASSO 地址、数据库或账号。
+准备 JDK 25 和一套可访问、已启用兼容 `/api/v1/gateway/` 接口的 LASLOG。`version.json` 的 `laslogCandidateVersion` 是已联调基线（v0.1.0-rc.2），不是版本相等要求。独立更新任一组件时，先核对网关协议兼容性，再按本页验收。插件只访问 LASLOG 网关 HTTP 接口，玩家用浏览器打开 LASLOG；不在插件配置 LASSO 地址、数据库或账号。
 
 | 制品 | SHA-256 |
 | --- | --- |
 | [官方 Velocity 下载](https://papermc.io/downloads/velocity)中的 **4.1.0 build 22** | `bff15036c6a43f0db66600ee405407aa71e95fbf05d692e35e8ab364c7c9083d` |
-| 交付包中的 `LASVCPlugin-1.1.0-rc.2-stock-all.jar` | 见同包的 `.sha256` 和 `version.json` |
+| 交付包中的 `LASVCPlugin-1.1.0-rc.2-stock-all.jar` | 见 `SHA256SUMS` 和 `version.json`（源码构建另有同名 `.sha256`） |
 | [固定 LimboAPI `aVJOZwdS` 的 `limboapi-1.1.27-SNAPSHOT.jar`](https://cdn.modrinth.com/data/TZOteSf2/versions/aVJOZwdS/limboapi-1.1.27-SNAPSHOT.jar)（默认等候需要） | `1011bd362a6e9c3de5e6a2d7f8e59065f2c6ee7c99d09318f8dd713e89e01a18` |
 
-核对散列后才安装。插件包与同名 `.sha256` 放在同一目录，执行 `sha256sum --check LASVCPlugin-1.1.0-rc.2-stock-all.jar.sha256`；Windows 可用 `Get-FileHash .\LASVCPlugin-1.1.0-rc.2-stock-all.jar -Algorithm SHA256` 与 `version.json` 核对。Velocity 和 LimboAPI 同样要核对散列，且插件启动时会再检查两者（未安装 LimboAPI 的专用后端模式只查 Velocity）。不要用同名 `SNAPSHOT`、补丁代理或源码构建的普通 JAR／`-all.jar` 替代。
+核对散列后才安装。将 Release 附件下载到同一目录，执行 `sha256sum --check --strict SHA256SUMS`；源码构建或非标签 CI 包改用 `sha256sum --check LASVCPlugin-1.1.0-rc.2-stock-all.jar.sha256`。Windows 可用 `Get-FileHash -Algorithm SHA256` 核对清单，插件 JAR 的散列也见 `version.json`。Velocity 和 LimboAPI 同样要核对散列，且插件启动时会再检查两者（未安装 LimboAPI 的专用后端模式只查 Velocity）。不要用同名 `SNAPSHOT`、补丁代理或源码构建的普通 JAR／`-all.jar` 替代。
 
 ### 安装和启动
 

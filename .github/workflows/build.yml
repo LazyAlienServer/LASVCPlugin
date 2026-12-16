@@ -1,24 +1,18 @@
-name: Plugin verification
+name: Plugin verification and release
 
 on:
   pull_request:
-    paths: &plugin_paths
-      - '.github/workflows/build.yml'
-      - 'build.gradle.kts'
-      - 'settings.gradle.kts'
-      - 'gradle.properties'
-      - 'gradle/**'
-      - 'gradlew'
-      - 'gradlew.bat'
-      - 'config/**'
-      - 'src/**'
-      - '!src/**/*.md'
   push:
-    paths: *plugin_paths
+    branches: ['**']
+    tags: ['v*']
   workflow_dispatch:
 
 permissions:
   contents: read
+
+defaults:
+  run:
+    shell: bash
 
 jobs:
   verify:
@@ -27,6 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
@@ -37,12 +32,33 @@ jobs:
         run: ./gradlew build --no-daemon --console=plain
 
   verify-stock:
+    if: github.event_name != 'push' || github.ref == 'refs/heads/master' || github.ref_type == 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+      prerelease: ${{ steps.tag.outputs.prerelease }}
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+      artifact-digest: ${{ steps.upload.outputs.artifact-digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
+      - name: Classify the pushed version tag
+        if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted
+        id: tag
+        run: |
+          number='(0|[1-9][0-9]*)'
+          if [[ ! "$GITHUB_REF_NAME" =~ ^v$number\.$number\.$number(-rc\.$number)?$ ]]; then
+            echo 'Expected a canonical vX.Y.Z or vX.Y.Z-rc.N tag.' >&2
+            exit 1
+          fi
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          version=${GITHUB_REF_NAME#v}
+          prerelease=false
+          if [[ "$version" == *-rc.* ]]; then prerelease=true; fi
+          printf 'version=%s\nprerelease=%s\n' "$version" "$prerelease" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
@@ -56,16 +72,158 @@ jobs:
             https://cdn.modrinth.com/data/TZOteSf2/versions/aVJOZwdS/limboapi-1.1.27-SNAPSHOT.jar
           # verifyStockProviderInput checks the reviewed SHA-256 before compilation.
       - name: Verify the archive and reproduce its bytes from a clean build
-        shell: bash
         run: |
           checksum="$RUNNER_TEMP/stock.sha256"
           ./gradlew clean stockDelivery --no-build-cache --no-daemon --console=plain
           (cd build/stock-delivery && sha256sum -- *-stock-all.jar) > "$checksum"
           ./gradlew clean stockDelivery --no-build-cache --no-daemon --console=plain
           (cd build/stock-delivery && sha256sum --check --strict "$checksum" && cmp -- "$checksum" *-stock-all.jar.sha256)
+      - name: Prepare the release candidate from the verified stock delivery
+        if: steps.tag.outputs.version != ''
+        working-directory: build/stock-delivery
+        env:
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          jar="LASVCPlugin-$VERSION-stock-all.jar"
+          jq -e --arg version "$VERSION" --arg jar "$jar" \
+            '.pluginVersion == $version and .artifact.filename == $jar' version.json > /dev/null
+          mv -- '安装与更新.md' INSTALL.md
+          rm -- "$jar.sha256"
+          jq -n --arg version "$VERSION" --arg commit "$GITHUB_SHA" --arg runId "$GITHUB_RUN_ID" \
+            '{component:"LASVCPlugin", $version, $commit, $runId}' > release.json
+          sha256sum -- "$jar" version.json gateway.properties.example INSTALL.md release.json > SHA256SUMS
       - name: Upload the verified stock delivery bundle
+        id: upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: LASVCPlugin-stock-delivery
           path: build/stock-delivery/
           if-no-files-found: error
+
+  check-production-protection:
+    if: needs.verify-stock.outputs.prerelease == 'false'
+    needs: [verify, verify-stock]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      environment-id: ${{ steps.protection.outputs.environment-id }}
+    steps:
+      - name: Require a configured reviewer rule before requesting approval
+        id: protection
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! environment_id=$(gh api "repos/$GITHUB_REPOSITORY/environments/production-release" | jq -er '
+            select(any(.protection_rules[]?; .type == "required_reviewers" and
+              any(.reviewers[]?; (.type == "User" or .type == "Team") and (.reviewer.id | type == "number"))))
+            | .id | numbers'); then
+            echo 'production-release must exist with a required human reviewer or team.' >&2
+            exit 1
+          fi
+          printf 'environment-id=%s\n' "$environment_id" >> "$GITHUB_OUTPUT"
+
+  approve-production:
+    needs: check-production-protection
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: production-release
+    permissions: {}
+    steps:
+      - run: echo 'The production release environment unlocked this job.'
+
+  publish:
+    needs: [verify, verify-stock, check-production-protection, approve-production]
+    if: >-
+      !cancelled() && github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted &&
+      needs.verify.result == 'success' && needs.verify-stock.result == 'success' &&
+      (needs.verify-stock.outputs.prerelease == 'true' ||
+       (needs.verify-stock.outputs.prerelease == 'false' && needs.check-production-protection.result == 'success' &&
+        needs.approve-production.result == 'success'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: plugin-release-${{ github.ref }}
+      cancel-in-progress: false
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.verify-stock.outputs.version }}
+      PRERELEASE: ${{ needs.verify-stock.outputs.prerelease }}
+    steps:
+      - name: Require recorded human approval for this stable release
+        if: env.PRERELEASE == 'false'
+        env:
+          ENVIRONMENT_ID: ${{ needs.check-production-protection.outputs.environment-id }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/approvals" |
+            jq -e --argjson id "$ENVIRONMENT_ID" --arg actor "$GITHUB_ACTOR" --arg trigger "$TRIGGERING_ACTOR" '
+              any(.[]; .state == "approved" and .user.type == "User" and (.user.login | type == "string") and
+                (.user.login | ascii_downcase) != ($actor | ascii_downcase) and
+                (.user.login | ascii_downcase) != ($trigger | ascii_downcase) and
+                any(.environments[]; .id == $id and .name == "production-release"))' > /dev/null
+      - name: Download and check the exact artifact from verification
+        env:
+          ARTIFACT_ID: ${{ needs.verify-stock.outputs.artifact-id }}
+          ARTIFACT_DIGEST: ${{ needs.verify-stock.outputs.artifact-digest }}
+        run: |
+          archive="$RUNNER_TEMP/candidate.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > "$archive"
+          printf '%s  %s\n' "${ARTIFACT_DIGEST#sha256:}" "$archive" | sha256sum --check --strict
+          mkdir "$RUNNER_TEMP/release"
+          cd "$RUNNER_TEMP/release"
+          jar="LASVCPlugin-$VERSION-stock-all.jar"
+          payload=("$jar" version.json gateway.properties.example INSTALL.md release.json)
+          unzip -q "$archive" "${payload[@]}" SHA256SUMS
+          sha256sum -- "${payload[@]}" | cmp -- SHA256SUMS -
+          jq -e --arg version "$VERSION" --arg commit "$GITHUB_SHA" --arg runId "$GITHUB_RUN_ID" \
+            '. == {component:"LASVCPlugin", $version, $commit, $runId}' release.json > /dev/null
+      - name: Stage, check GitHub asset digests and publish without overwriting
+        run: |
+          cd "$RUNNER_TEMP/release"
+          tag=$GITHUB_REF_NAME
+          test "$tag" = "v$VERSION"
+          repo="repos/$GITHUB_REPOSITORY"
+          assets=("LASVCPlugin-$VERSION-stock-all.jar" version.json gateway.properties.example INSTALL.md release.json SHA256SUMS)
+
+          check_pushed_tag() {
+            local object type sha
+            object=$(gh api "$repo/git/ref/tags/$tag" --jq '.object')
+            type=$(jq -er '.type' <<< "$object")
+            sha=$(jq -er '.sha' <<< "$object")
+            while [[ "$type" == tag ]]; do
+              object=$(gh api "$repo/git/tags/$sha" --jq '.object')
+              type=$(jq -er '.type' <<< "$object")
+              sha=$(jq -er '.sha' <<< "$object")
+            done
+            [[ "$type" == commit && "$sha" == "$GITHUB_SHA" ]]
+          }
+
+          existing_tags=$(gh api --paginate "$repo/releases?per_page=100" --jq '.[].tag_name')
+          if grep -Fxq -- "$tag" <<< "$existing_tags"; then
+            echo 'A release or draft already exists for this tag; refusing to change it.' >&2
+            exit 1
+          fi
+          check_pushed_tag
+          release_id=$(gh api --method POST "$repo/releases" \
+            -f tag_name="$tag" -f target_commitish="$GITHUB_SHA" -f name="$tag" \
+            -f body='Verify SHA256SUMS and see INSTALL.md. version.json records the runtime pins and the LASLOG gateway compatibility baseline, not a required LASLOG release version.' \
+            -F draft=true -F prerelease="$PRERELEASE" --jq '.id')
+          for asset in "${assets[@]}"; do
+            curl --fail --silent --show-error --proto '=https' \
+              --header "Authorization: Bearer $GH_TOKEN" --header 'Content-Type: application/octet-stream' \
+              --data-binary "@$asset" --output /dev/null \
+              "https://uploads.github.com/$repo/releases/$release_id/assets?name=$asset"
+          done
+          expected=$(sha256sum -- "${assets[@]}" | LC_ALL=C sort)
+          staged=$(gh api --paginate "$repo/releases/$release_id/assets?per_page=100" --jq '.[] |
+            if .state == "uploaded" and (.digest | type == "string" and startswith("sha256:"))
+            then "\(.digest | ltrimstr("sha256:"))  \(.name)" else error("Unverified release asset") end' | LC_ALL=C sort)
+          test "$staged" = "$expected"
+          check_pushed_tag
+          gh api --method PATCH "$repo/releases/$release_id" -F draft=false --jq '.html_url'

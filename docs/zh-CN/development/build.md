@@ -41,9 +41,17 @@ Unix 使用 `./gradlew`。已解析依赖时可加 `--offline`。标准构建不
 .\gradlew.bat stockDelivery --no-daemon --console=plain
 ```
 
-`build/stock-delivery/` 包含经过验证的 stock JAR、`gateway.properties.example`、JAR 的 `.sha256`、`version.json` 和中文安装更新说明。[插件 CI](../../../.github/workflows/build.yml)比较两次 `clean stockDelivery --no-build-cache` 的 JAR 散列，一致后才上传交付包，不创建 GitHub Release。可在隔离检出同样复查（第一次的散列存到 `build/` 外）；不要清理已有运行树。
+`build/stock-delivery/` 包含经过验证的 stock JAR、`gateway.properties.example`、JAR 的 `.sha256`、`version.json` 和中文安装更新说明。[插件 CI](../../../.github/workflows/build.yml)在普通分支推送只跑标准构建；PR、`master`、手动运行和发布标签另比较两次 `clean stockDelivery --no-build-cache` 的 JAR 散列，一致后才上传交付包。可在隔离检出复查（第一次的散列存到 `build/` 外）；不要清理已有运行树。
 
 仅面向[指定字节的官方 Velocity](../operations/configuration.md#固定制品)，不编译、重打包或补丁 Velocity。
+
+## 独立发布
+
+1. 仓库维护者先限制发布标签 `v*` 的创建权限，并禁止更新或删除已发布的标签。为稳定版创建 `production-release` 环境，配置必需审核人，禁止自审和管理员绕过，并允许发布标签部署。环境或审核规则缺失，或没有非触发者的人工批准记录时，不发布稳定版。
+2. 将 `build.gradle.kts` 的版本设为 `X.Y.Z-rc.N` 或 `X.Y.Z`，合并并验证后，为同一提交推送对应 `v` 标签。例如：在已验证提交上执行 `git tag v1.1.0-rc.2`，再执行 `git push origin refs/tags/v1.1.0-rc.2`。数字不可有多余前导零；现有标签和发布不得覆盖。RC 发布为 GitHub 预发布；稳定版须通过环境批准。
+3. 标签 CI 只上传一次经过验证的候选。发布任务不重建，先上传到草稿并核对 GitHub 记录的 SHA-256，再公开发布。若已经存在同标签草稿或发布，任务拒绝覆盖；先检查现有记录，不要盲目重跑或移动标签。
+
+Release 附件为 `LASVCPlugin-<版本>-stock-all.jar`、`version.json`、`gateway.properties.example`、`INSTALL.md`、`release.json` 和 `SHA256SUMS`。下载至同一目录后执行 `sha256sum --check --strict SHA256SUMS`。`release.json` 记录版本与构建提交，`version.json` 记录运行依赖和已联调的 LASLOG 基线，不要求两个仓库同步发版。
 
 ## 验证边界
 
