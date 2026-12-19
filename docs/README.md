@@ -1,6 +1,6 @@
 # LASVCPlugin 文档 / Documentation
 
-[简体中文任务指南](zh-CN/README.md)覆盖玩家和服务端管理员；安装发布包见[运维手册](zh-CN/operations/configuration.md)。权限、准入与回执契约由 [LASLOG](https://github.com/LazyAlienServer/LASLOG/tree/v0.1.0-rc.1/specs) 维护。
+[简体中文任务指南](zh-CN/README.md)覆盖玩家和服务端管理员；安装发布包见[运维手册](zh-CN/operations/configuration.md)。权限、准入与回执契约由 [LASLOG Gateway API](https://github.com/LazyAlienServer/LASLOG/blob/develop/docs/zh-CN/integration/gateway-api.md) 维护；该入口跟随开发分支，核对部署时以所测 LASLOG 版本为准。
 
 | 要做什么 | 阅读 |
 | --- | --- |

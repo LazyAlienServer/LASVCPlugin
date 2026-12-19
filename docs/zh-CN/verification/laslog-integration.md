@@ -21,6 +21,8 @@ Paper API 准备脚本下载或核对 `build/stock-flow/paper-api/paper-api-26.2
 
 ## 从 LASLOG 执行
 
+从配对的 LASLOG 检出执行 [LASLOG 服务端验证入口](https://github.com/LazyAlienServer/LASLOG/blob/develop/back-end/laslog-server/README.md)的 `verifyGatewayStockFlow`，不要在此插件仓库执行该 Gradle 任务。记录所测的两仓提交和制品散列，不把其他版本的结果移作本次证据。
+
 这条夹具使用 Windows（调用 `keytool.exe` 和 `taskkill`）。先在隔离 LASLOG 检出的 `front-end/` 用项目指定的 Node 和 Yarn 执行 `yarn install --immutable`、`yarn build`，并安装 Chromium（`yarn playwright install chromium`）。再从 `back-end/laslog-server/` 使用 JDK 21、运行中的 Docker 和 PATH 中的 `python`，提供 Node 可执行文件、已审阅的 SDK Maven 仓库、隔离插件绝对路径、JDK 25 路径及所测 `-stock-all.jar` 的 SHA-256。先按下面的表准备固定输入，再执行：
 
 ```powershell
