@@ -1,6 +1,9 @@
 # 配置和运行 LASVCPlugin
 
-本页以 **v1.1.0-rc.2** 为例。从对应 [GitHub Release](https://github.com/LazyAlienServer/LASVCPlugin/releases) 下载附件；若尚未发布，可用对应 CI 的 `LASVCPlugin-stock-delivery`，或用[源码构建](../development/build.md#官方-velocity-配套构建)生成交付包。拿到制品后无需源码或 Gradle。[v1.1.0-rc.1](https://github.com/LazyAlienServer/LASVCPlugin/releases/tag/v1.1.0-rc.1) 不含下述 `init` 和 `preflight` 命令。
+本页适用于 **v1.1.0-rc.2**。安装不需要源码或 Gradle。先[核对版本和文件](#固定制品)，再[安装并启动](#安装和启动)。已有网关请直接看[更新步骤](#更新同一网关)。
+
+- **向导安装**：在代理机运行 [LASDeploy 0.1.0-rc.1](https://github.com/LazyAlienServer/LASDeploy/blob/lasdeploy-v0.1.0-rc.1/README.md#c--可选游戏代理)。选「下载并配置组件」（分组菜单先进入「安装与配置」），选 **LASVCPlugin**，再选含本版的预发行组合。填写 LASLOG 域名，不是 SSO 域名；选择 Limbo 或已注册的专用等候服。生成的 `plugins/` 用于新代理，不要再运行 `init`，也不要覆盖已有代理的配置或 journal。
+- **独立安装**：从 [GitHub Release](https://github.com/LazyAlienServer/LASVCPlugin/releases/tag/v1.1.0-rc.2) 下载同一版本的附件。开发验证可用对应 CI 的 `LASVCPlugin-stock-delivery` 或[源码构建](../development/build.md#官方-velocity-配套构建)，二者不是 Release。历史 v1.1.0-rc.1 不含 `init` 和 `preflight`，不要在旧 JAR 上执行本页的 CLI 命令。
 
 ## 官方 Velocity 联调
 
@@ -18,13 +21,35 @@
 
 ### 安装和启动
 
-1. 把 `-stock-all.jar` 放入 Velocity 的 `plugins/`。在 `velocity.toml` 设置 `player-info-forwarding-mode = "MODERN"`，让后端使用同一转发密钥；在 `[servers]` 注册游戏后端并设置 `try`（如 `try = ["game-a", "game-b"]`），需要按入口区分时设置 `[forced-hosts]`。Minecraft 客户端直连 Velocity，设 `haproxy-protocol = false`；不要用前置代理改写握手或 Login Start。只搭配可信、已验证不会改写身份或准入的插件，不装接管同一登录流程的 LimboAuth。未经验证的代理端转译组合不在本版支持范围。
-2. 在 LASLOG `/admin/gateways` 完成近期密码验证后[登记空网关](https://github.com/LazyAlienServer/LASLOG/blob/v0.1.0-rc.1/docs/zh-CN/gateway/register-and-bind.md)。将一次性交付的凭据原值仅注入 Velocity 进程环境中 `credential-environment` 指定的变量；不要加 `Bearer ` 前缀，不写入命令行、属性文件或日志。
-3. 从 Velocity 运行目录执行 `java -jar plugins/LASVCPlugin-1.1.0-rc.2-stock-all.jar init plugins/lasvcplugin/gateway.properties`，或复制交付包的 `gateway.properties.example`（[仓库副本](../../../config/gateway.properties.example)）。填 `backend-uri` 和 `confirmation-origin`，后者与 LASLOG 的 `laslog.sso.public-origin`（RC1 为 `laslog.bff.public-origin`） 一致。预建本机 journal 目录，仅允许运行账户及授权管理员访问；文件系统须支持独占锁和原子替换。每个网关实例独占目录，不通过清空 journal 换绑。
-4. 按下面选择一种等候方式。在 Velocity 运行账户及同一凭据环境下执行 `java -jar plugins/LASVCPlugin-1.1.0-rc.2-stock-all.jar preflight plugins/lasvcplugin/gateway.properties`。它使用与插件相同的配置解析器，检查凭据格式和 journal 目录；不联网、不验证凭据有效性，不启动代理，不打开或修改 journal，也不检查 Velocity 配置和外部 JAR。失败返回非零退出码。
-5. 用 JDK 25 执行 `java -jar <官方代理 JAR>`。看到 `LASLOG gateway started with native provider velocity-stock-4.1.0 and Velocity endpoint discovery` 表示插件已启用，不表示 LASLOG 已接受凭据。回 LASLOG 核对业务端点实际出现，再逐个显式绑定到启用的业务服务器；无需在插件按 UUID 填目标。绑定不授予玩家权限。
+**1. 配置 Velocity。** 新代理使用向导生成的 `plugins/`，或把已核验的 `-stock-all.jar` 放入 `plugins/`。在 `velocity.toml` 中设置：
 
-**更新同一网关：**先停代理，备份配置和 journal，再移走旧 JAR 并安装新包。保留原 `backend-uri`、凭据和等候方式；用 `preflight` 检查原配置，不用 `init` 覆盖。重启后核对原绑定。修改配置或换发凭据后也须重启，不支持热重载。
+- `player-info-forwarding-mode = "MODERN"`，后端使用同一转发密钥。
+- 在 `[servers]` 注册游戏后端并设置 `try`（如 `try = ["game-a", "game-b"]`）。按入口选服时设置 `[forced-hosts]`。
+- `haproxy-protocol = false`，客户端直连 Velocity。不要让前置代理改写握手或 Login Start。只使用已验证不会改写身份或准入的插件，不要同时安装 LimboAuth。未经验证的代理端转译组合不在支持范围内。
+
+**2. 登记网关。** 在 LASLOG `/admin/gateways` 完成近期密码验证后[登记空网关](https://github.com/LazyAlienServer/LASLOG/blob/v0.1.0-rc.3/docs/zh-CN/gateway/register-and-bind.md)。把一次性交付的凭据原值注入代理的 `credential-environment` 指定的环境变量，默认是 `LASLOG_GATEWAY_CREDENTIAL`。不要加 `Bearer ` 前缀，不写入命令行、属性文件或日志。
+
+**3. 准备配置。** 向导已经生成 `gateway.properties` 时跳过创建。独立安装可复制[配置模板](../../../config/gateway.properties.example)，或在 Velocity 运行目录执行：
+
+```sh
+java -jar plugins/LASVCPlugin-1.1.0-rc.2-stock-all.jar init plugins/lasvcplugin/gateway.properties
+```
+
+核对 `backend-uri` 和 `confirmation-origin`；后者与 LASLOG 的 `laslog.sso.public-origin`（RC1 为 `laslog.bff.public-origin`）一致。先[选择等候方式](#选择等候方式)。确保每个实例独占本机 journal 目录，已提前创建，仅运行账号和授权管理员可访问，文件系统支持独占锁和原子替换。不要清空 journal 换绑。
+
+**4. 预检并启动。** 使用代理运行账号和相同的凭据环境，在 Velocity 运行目录执行：
+
+```sh
+java -jar plugins/LASVCPlugin-1.1.0-rc.2-stock-all.jar preflight plugins/lasvcplugin/gateway.properties
+```
+
+预检只查配置、凭据格式和 journal 目录，不联网、不修改 journal、不验证真实授权、Velocity 配置或外部 JAR。返回非零时先修正问题。通过后用 JDK 25 执行 `java -jar <官方代理 JAR>`。
+
+**5. 绑定并验证。** 日志 `LASLOG gateway started with native provider velocity-stock-4.1.0 and Velocity endpoint discovery` 只表示插件已启用。回 LASLOG 确认业务端点出现，逐个绑定到启用的服务器，不用在插件里填写目标 UUID。绑定不授予玩家权限，最后[验证实际到服](#运行与验证边界)。
+
+### 更新同一网关
+
+先按[固定制品](#固定制品)校验新包。停代理并备份配置和 journal，再移走旧 JAR，确保 `plugins/` 只有一个 LASVCPlugin JAR。保留原 `backend-uri`、凭据、等候方式和 journal；用新 JAR 的 `preflight` 检查原配置，不用 `init` 覆盖。预检失败先修正，不带错启动；如遇 journal 不匹配，保留记录并核对实例、网关和基址，不删除 journal。重启后核对原绑定并[验证实际到服](#运行与验证边界)；未绑定不放行。修改配置或换发凭据后也须重启，不支持热重载。
 
 ### 选择等候方式
 
@@ -80,7 +105,7 @@
 | `journal-request-timeout` | 必填／无 | `PT3S` | 关闭查询和补报的 HTTP 请求超时，100 毫秒–30 秒。 |
 | `journal-batch` | 必填／无 | `16` | 每轮处理的关闭记录数，1–`journal-maximum-records`。 |
 
-环境中不设 `LASLOG_SCOPED_END_ENABLED` 和 `LASLOG_SOURCE_PROVENANCE`：官方 Velocity 路径不支持限定范围 END 或原始入站地址上报；前者设为 `true` 或后者出现（即使为空）都会阻止启动。活动统计默认在 LASLOG 关闭，无插件开关；见 [LASLOG 活动运行手册](https://github.com/LazyAlienServer/LASLOG/blob/v0.1.0-rc.1/docs/zh-CN/operations/runbook.md#启用-minecraft-活动统计)。
+环境中不设 `LASLOG_SCOPED_END_ENABLED` 和 `LASLOG_SOURCE_PROVENANCE`：官方 Velocity 路径不支持限定范围 END 或原始入站地址上报；前者设为 `true` 或后者出现（即使为空）都会阻止启动。活动统计默认在 LASLOG 关闭，无插件开关；见 [LASLOG 活动运行手册](https://github.com/LazyAlienServer/LASLOG/blob/v0.1.0-rc.3/docs/zh-CN/operations/runbook.md#启用-minecraft-活动统计)。
 
 ## 运行与验证边界
 
